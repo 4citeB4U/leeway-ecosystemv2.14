@@ -57,3 +57,6 @@ jobs:
       - name: Run concurrent model-matrix tests
         working-directory: agent-lee-live-adapter
         run: python test_model_matrix.py -v
+      - name: Run hosted binding verification tests
+        working-directory: agent-lee-live-adapter
+        run: python test_hosted_binding.py -v

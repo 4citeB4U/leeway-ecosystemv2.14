@@ -31,6 +31,7 @@ import persona_binding
 import context_orchestrator
 import persona_execution
 import model_matrix
+import hosted_binding
 
 ROOT = Path(__file__).resolve().parent
 
@@ -102,9 +103,13 @@ def readiness():
     if current.get("voice", {}).get("ready") is not True:
         blockers.append("VOICE_NOT_OBSERVED")
     blockers.append("MACHINE_CONSCIOUSNESS_CARRIER_NOT_OBSERVED")
+    hosted = hosted_binding.verify()
+    if hosted["operational"] is not True:
+        blockers.append("HOSTED_BINDINGS_NOT_OPERATIONAL")
     return {
         "schema": "leeway.agent-lee.readiness.v1",
         "conversationReady": len(blockers) == 0,
+        "hostedBindings": hosted,
         "canonicalPersona": True,
         "personaModuleExecution": PERSONA_MODULES,
         "dependencies": {
