@@ -20,6 +20,8 @@ import json
 import os
 import sys
 import time
+import uuid
+import threading
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,8 +30,36 @@ from pathlib import Path
 import persona_binding
 import context_orchestrator
 import persona_execution
+import model_matrix
 
 ROOT = Path(__file__).resolve().parent
+
+
+def matrix_provider(**request):
+    endpoint = os.environ.get("LEEWAY_MODEL_MATRIX_PROVIDER_URL", "").strip()
+    token = os.environ.get("LEEWAY_MODEL_MATRIX_PROVIDER_TOKEN", "").strip()
+    if not endpoint or not token:
+        raise model_matrix.MatrixError("MATRIX_PROVIDER_NOT_BOUND")
+    payload = json.dumps({key: value for key, value in request.items() if key != "cancel"}).encode()
+    req = urllib.request.Request(
+        endpoint, data=payload, method="POST",
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
+    )
+    with urllib.request.urlopen(req, timeout=30) as response:
+        return json.loads(response.read().decode())
+
+
+def mc_evaluator(models):
+    endpoint = os.environ.get("LEEWAY_MC_EVALUATOR_URL", "").strip()
+    token = os.environ.get("LEEWAY_MC_EVALUATOR_TOKEN", "").strip()
+    if not endpoint or not token:
+        raise model_matrix.MatrixError("MACHINE_CONSCIOUSNESS_NOT_BOUND")
+    req = urllib.request.Request(
+        endpoint, data=json.dumps({"models": models}).encode(), method="POST",
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
+    )
+    with urllib.request.urlopen(req, timeout=30) as response:
+        return json.loads(response.read().decode())
 AUDIO = ROOT / "audio"
 AUDIO.mkdir(parents=True, exist_ok=True)
 OWNER_HEADER = "X-LeeWay-Owner-Token"
@@ -268,6 +298,39 @@ class H(BaseHTTPRequestHandler):
             if length < 0 or length > 65536:
                 return self.sendb(413, json.dumps({"error": "REQUEST_BODY_TOO_LARGE"}).encode(), "application/json")
             body = json.loads(self.rfile.read(length) or b"{}")
+            if self.path == "/matrix":
+                try:
+                    manifest = model_matrix.load_manifest(
+                        os.environ.get("LEEWAY_MODEL_HUB_MANIFEST", "")
+                    )
+                    specs = model_matrix.reconcile_manifest(
+                        manifest, str(body.get("modality", "text"))
+                    )
+                    targets = model_matrix.select_models(
+                        specs, str(body.get("mode", "")),
+                        [str(item) for item in body.get("modelIds", [])],
+                    )
+                    budget = {
+                        "maxConcurrent": int(os.environ.get("LEEWAY_MATRIX_MAX_CONCURRENT", str(len(targets))))
+                    }
+                    execution = model_matrix.dispatch(
+                        targets,
+                        str(body.get("mode", "")),
+                        str(body.get("task", "")),
+                        self.session_tenant,
+                        str(uuid.uuid4()),
+                        matrix_provider,
+                        budget,
+                        body.get("cancel") is True,
+                    )
+                    unified = model_matrix.aggregate(
+                        execution,
+                        persona_binding.build_system_prompt(PERSONA_ROOT, "model matrix unified response"),
+                        mc_evaluator,
+                    )
+                    return self.sendb(200, json.dumps({"execution": execution, "unified": unified}).encode(), "application/json")
+                except model_matrix.MatrixError as exc:
+                    return self.sendb(422, json.dumps({"error": str(exc)}).encode(), "application/json")
             if self.path == "/context-plan":
                 try:
                     plan = context_orchestrator.build_context_plan(

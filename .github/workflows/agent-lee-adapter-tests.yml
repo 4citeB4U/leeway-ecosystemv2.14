@@ -54,3 +54,6 @@ jobs:
       - name: Run voice console source contract tests
         working-directory: agent-lee-live-adapter
         run: node --test voice-console.test.mjs
+      - name: Run concurrent model-matrix tests
+        working-directory: agent-lee-live-adapter
+        run: python test_model_matrix.py -v
