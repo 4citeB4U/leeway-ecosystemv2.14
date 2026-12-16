@@ -104,6 +104,8 @@ def readiness():
         blockers.append("VOICE_NOT_OBSERVED")
     blockers.append("MACHINE_CONSCIOUSNESS_CARRIER_NOT_OBSERVED")
     hosted = hosted_binding.verify()
+    if hosted["healthProbesPassed"] is not True:
+        blockers.append("HOSTED_BINDING_HEALTH_UNVERIFIED")
     if hosted["operational"] is not True:
         blockers.append("HOSTED_BINDINGS_NOT_OPERATIONAL")
     return {
