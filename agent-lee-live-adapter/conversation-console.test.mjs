@@ -53,8 +53,8 @@ test('natural listening, VAD barge-in and bounded ordered ASR', () => {
   assert.match(source, /recorder\.start\(250\)/);
   assert.match(source, /echoCancellation:\s*true/);
   assert.match(source, /audioSequence/);
-  assert.match(source, /pendingAudio > 16/);
-  assert.match(source, /vad\.started/);
+  assert.match(source, /pendingAudio >= 16/);
+  assert.match(source, /asr\.vadStarted/);
   assert.match(source, /natural barge-in/);
   assert.match(source, /\/api\/agent-lee\/asr/);
 });
