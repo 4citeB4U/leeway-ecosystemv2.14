@@ -1,0 +1,203 @@
+<!doctype html>
+<!--
+LEEWAY HEADER — DO NOT REMOVE
+REGION: LEEWAY.AGENT_LEE.CONVERSATION_CONSOLE
+TAG: LEEWAY.AGENT_LEE.CONTINUOUS_CONVERSATION.V1
+5WH:
+WHAT = Continuous Agent Lee conversational interface using original Voice Fabric SDK and RealtimeVoiceSession.
+WHY = Remove fixed four-second microphone capture and split Ask/Speak cycle; one session with listening, interruption and voice response.
+WHO = OpenCode outside contributor under Creator/Human Authority and LeeWay Standards.
+WHERE = agent-lee-live-adapter/conversation-console.html.
+WHEN = 2026-12-16.
+HOW = Original realtime frame bus, streaming ASR binding, canonical persona response through authenticated same-origin runtime, selected voice synthesis.
+LICENSE: Existing LeeWay source terms remain unchanged.
+-->
+<html lang="en">
+<head><meta charset="utf-8"><title>LeeWay — Agent Lee continuous conversation</title>
+<style>
+ body{background:#07131b;color:#d6f5ff;font:15px/1.5 system-ui,sans-serif;margin:0;padding:24px}
+ h1{font-size:20px;color:#59e6ff} .card{border:1px solid #1d5b70;border-radius:10px;padding:16px;margin:14px 0;background:#0b202b}
+ button{background:#0e5f77;color:#eaffff;border:0;border-radius:6px;padding:9px 13px;cursor:pointer;margin:4px}
+ select,input{background:#08202a;color:#d6f5ff;border:1px solid #1d5b70;padding:7px;border-radius:5px}
+ pre{white-space:pre-wrap;background:#061820;padding:10px;border-radius:6px;min-height:80px}
+ .state{font-family:monospace;color:#9be8ff} .warn{color:#ffcf7a}
+</style></head>
+<body>
+<h1>LeeWay · Agent Lee — one continuous conversation</h1>
+<div class="card">
+  <div class="state" id="sessionState">Session: initializing…</div>
+  <label>Approved voice: <select id="voiceList"></select></label>
+  <button id="start">Start continuous conversation</button>
+  <button id="interrupt">Interrupt Agent Lee</button>
+  <button id="stop">End session</button>
+</div>
+<div class="card">
+  <div class="state" id="turnState">Turn: idle</div>
+  <pre id="transcript"></pre>
+  <label>Text fallback: <input id="textInput" size="60" placeholder="Type instead of speaking…"></label>
+  <button id="sendText">Send</button>
+</div>
+<div class="card">
+  <pre id="bindings"></pre>
+  <p class="warn">Physical audibility requires Creator confirmation. Unbound ASR/RTC is reported, never simulated.</p>
+</div>
+<script type="module">
+import { createLeeWayVoice } from 'https://4citeb4u.github.io/LeeWay-Voice-Fabric/src/voice-sdk.js';
+import { RealtimeVoiceSession } from 'https://4citeb4u.github.io/LeeWay-Voice-Fabric/src/realtime-voice-session.mjs';
+
+const voice = createLeeWayVoice();
+const session = new RealtimeVoiceSession({ sessionId: globalThis.crypto.randomUUID() });
+const $ = id => document.getElementById(id);
+const log = (id, text) => { $(id).textContent = text; };
+const admitted = new Map();
+const history = [];
+let selectedVoiceId = '', appliedVoiceId = '';
+let micStream = null, recorder = null, conversationActive = false, selectionSession = null;
+
+async function sameOrigin(path, options = {}) {
+  const response = await fetch(path, { credentials: 'include', ...options });
+  let value = {};
+  try { value = await response.json(); } catch {}
+  if (!response.ok) throw new Error(value.error || ('HTTP ' + response.status));
+  return value;
+}
+
+async function speakThroughSelectedVoice(text, signal) {
+  if (!appliedVoiceId) throw new Error('NO_APPROVED_VOICE');
+  const before = await voice.status();
+  if (before.selectedVoiceId !== appliedVoiceId) throw new Error('VOICE_SELECTION_NOT_VERIFIED');
+  const streamId = await voice.streamStart();
+  if (signal.aborted) { await voice.stop(); throw signal.reason; }
+  await voice.streamChunk(streamId, text);
+  await voice.streamEnd(streamId);
+  const after = await voice.status();
+  if (after.selectedVoiceId !== appliedVoiceId) throw new Error('VOICE_FALLBACK_DETECTED');
+}
+
+session.addProcessor({
+  async handle(frame, context) {
+    if (frame.kind === 'turn.user.final') {
+      const question = String(frame.payload.text || '').trim();
+      if (!question) return;
+      log('turnState', 'Turn: Agent Lee reasoning with governed intelligence');
+      history.push({ role: 'user', text: question });
+      const answer = await sameOrigin('/ask', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, history, sessionId: session.sessionId, turnId: frame.turnId }),
+      });
+      const text = String(answer.answer || '');
+      history.push({ role: 'agent-lee', text });
+      $('transcript').textContent += '\nYou: ' + question + '\nAgent Lee: ' + text;
+      await speakThroughSelectedVoice(text, context.signal);
+      await context.emit(session.frame('turn.assistant.final', { text }));
+      log('turnState', 'Turn: complete');
+    }
+    if (frame.kind === 'interruption') {
+      await voice.stop();
+      log('turnState', 'Turn: interrupted by ' + String(frame.payload.reason || 'user'));
+    }
+  },
+});
+
+async function applyVoice() {
+  if (!selectedVoiceId || !selectionSession) throw new Error('NO_ADMITTED_VOICE_OR_SESSION');
+  const csrf = selectionSession.csrfToken;
+  if (!csrf) throw new Error('CSRF_TOKEN_UNAVAILABLE');
+  await sameOrigin('/api/agent-lee/selection', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LeeWay-CSRF': csrf },
+    body: JSON.stringify({ voicePackageId: selectedVoiceId, revision: selectionSession.revision, approve: true }),
+  });
+  const readback = await sameOrigin('/api/agent-lee/selection/session');
+  if (readback.selectedVoiceId !== selectedVoiceId) throw new Error('SHARED_VOICE_READBACK_MISMATCH');
+  await voice.selectVoice(selectedVoiceId);
+  await voice.prepare();
+  const runtime = await voice.status();
+  if (runtime.selectedVoiceId !== selectedVoiceId) throw new Error('RUNTIME_VOICE_CONSUMPTION_UNVERIFIED');
+  appliedVoiceId = selectedVoiceId;
+}
+
+async function startContinuous() {
+  await applyVoice();
+  await session.start();
+  conversationActive = true;
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  recorder = new MediaRecorder(micStream, { mimeType: 'audio/webm' });
+  recorder.ondataavailable = async event => {
+    try {
+      const form = new FormData();
+      form.append('audio', event.data, 'turn.webm');
+      form.append('sessionId', session.sessionId);
+      const asr = await sameOrigin('/api/agent-lee/asr', { method: 'POST', body: form });
+      if (asr.text) {
+        await session.dispatch(session.frame(asr.final ? 'transcript.final' : 'transcript.partial',
+          { text: asr.text, segmentId: asr.segmentId || 'segment-1', revision: asr.revision || 1 }));
+      }
+    } catch (error) {
+      log('bindings', 'ASR route unbound: ' + error.message + ' — text fallback remains available.');
+    }
+  };
+  recorder.start(250); // streaming chunks, not a fixed four-second recording
+  log('sessionState', 'Session: continuous listening active · voice=' + appliedVoiceId);
+}
+
+$('start').onclick = async () => {
+  try { await startContinuous(); }
+  catch (error) { log('sessionState', 'Session start blocked: ' + error.message); }
+};
+
+$('interrupt').onclick = async () => {
+  if (!conversationActive) return;
+  await session.interrupt('user barge-in');
+};
+
+$('stop').onclick = async () => {
+  conversationActive = false;
+  recorder?.stop();
+  micStream?.getTracks().forEach(track => track.stop());
+  await session.stop();
+  log('sessionState', 'Session: ended');
+};
+
+$('sendText').onclick = async () => {
+  const text = $('textInput').value.trim();
+  if (!text) return;
+  $('textInput').value = '';
+  await session.dispatch(session.frame('transcript.final', {
+    text, segmentId: 'text-' + globalThis.crypto.randomUUID(), revision: 1 }));
+};
+
+$('voiceList').addEventListener('change', event => { selectedVoiceId = event.target.value; });
+
+addEventListener('beforeunload', () => {
+  recorder?.stop();
+  micStream?.getTracks().forEach(track => track.stop());
+  voice.stop();
+  session.stop();
+});
+
+voice.on('voice.fallback', data => log('sessionState', 'LABELLED VOICE FALLBACK: ' + JSON.stringify(data)));
+
+try {
+  await voice.connect();
+  const list = await voice.listVoices();
+  for (const item of (Array.isArray(list.voices) ? list.voices : [])) {
+    if (item.approved !== true && item.admitted !== true) continue;
+    const id = item.id || item.voicePackageId;
+    admitted.set(id, item);
+    const option = document.createElement('option'); option.value = id; option.textContent = item.name || id;
+    $('voiceList').appendChild(option);
+  }
+  const state = await voice.status();
+  if (state.selectedVoiceId && admitted.has(state.selectedVoiceId)) {
+    selectedVoiceId = state.selectedVoiceId; $('voiceList').value = selectedVoiceId;
+  }
+  selectionSession = await sameOrigin('/api/agent-lee/selection/session');
+  log('sessionState', 'Session: ready · admitted voices=' + admitted.size);
+} catch (error) { log('sessionState', 'Voice bridge failed closed: ' + error.message); }
+
+try {
+  const bindings = await sameOrigin('/readiness');
+  log('bindings', JSON.stringify(bindings.hostedBindings || bindings, null, 2));
+} catch (error) { log('bindings', 'Readiness unavailable: ' + error.message); }
+</script>
+</body></html>

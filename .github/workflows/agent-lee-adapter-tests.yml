@@ -60,3 +60,6 @@ jobs:
       - name: Run hosted binding verification tests
         working-directory: agent-lee-live-adapter
         run: python test_hosted_binding.py -v
+      - name: Run continuous conversation console tests
+        working-directory: agent-lee-live-adapter
+        run: node --test conversation-console.test.mjs
