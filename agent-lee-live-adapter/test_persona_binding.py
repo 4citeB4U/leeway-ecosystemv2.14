@@ -29,11 +29,17 @@ import context_orchestrator
 import persona_execution
 
 CANONICAL_ROOT = Path(
-    r"C:\Users\Leona\LeeWay-Authority-Review\LeeWay-Standards\Agent_Lee_Persona_System"
+    os.environ.get(
+        "LEEWAY_PERSONA_ROOT_CANONICAL",
+        r"C:\Users\Leona\LeeWay-Authority-Review\LeeWay-Standards\Agent_Lee_Persona_System",
+    )
 )
 DIVERGENT_SUPERIOR = Path(
-    r"C:\Users\Leona\workspaces\runtime-fabric-governed-handler-repair"
-    r"\standards\persona\assets\01_SUPERIOR_PROMPT\Agent_Lee_Superior_Prompt.md"
+    os.environ.get(
+        "LEEWAY_DIVERGENT_SUPERIOR",
+        r"C:\Users\Leona\workspaces\runtime-fabric-governed-handler-repair"
+        r"\standards\persona\assets\01_SUPERIOR_PROMPT\Agent_Lee_Superior_Prompt.md",
+    )
 )
 RUNTIME = Path(__file__).resolve().parent / "server.py"
 
@@ -77,6 +83,8 @@ class CanonicalPersonaBindingTests(unittest.TestCase):
         self.assertTrue(asset["pinned_ok"])
 
     def test_04_reject_altered_packaged_asset(self):
+        if not DIVERGENT_SUPERIOR.is_file():
+            self.skipTest("divergent candidate asset not available in this installation")
         packaged = self.root / "assets" / "01_SUPERIOR_PROMPT"
         packaged.mkdir(parents=True, exist_ok=True)
         shutil.copy(DIVERGENT_SUPERIOR, packaged / "Agent_Lee_Superior_Prompt.md")
@@ -124,13 +132,19 @@ class CanonicalPersonaBindingTests(unittest.TestCase):
         self.assertIn("PERSONA_CONTEXT_BUDGET_EXCEEDED", str(caught.exception))
 
     def test_08_skills_availability(self):
-        config = Path.home() / ".config" / "opencode" / "opencode.jsonc"
+        config = Path(os.environ.get("LEEWAY_OPENCODE_CONFIG", str(
+            Path.home() / ".config" / "opencode" / "opencode.jsonc")))
+        if not config.is_file():
+            self.skipTest("OpenCode client config not available in this environment")
         text = config.read_text(encoding="utf-8")
         self.assertIn('"leeway_skills"', text)
         self.assertGreaterEqual(text.count('"effect": "deny"'), 19)
 
     def test_09_continuity_interface(self):
-        checkpoint = Path.home() / ".leeway" / "handoffs" / "latest-handoff.json"
+        checkpoint = Path(os.environ.get("LEEWAY_CHECKPOINT", str(
+            Path.home() / ".leeway" / "handoffs" / "latest-handoff.json")))
+        if not checkpoint.is_file():
+            self.skipTest("continuity checkpoint not available in this environment")
         payload = json.loads(checkpoint.read_text(encoding="utf-8"))
         self.assertIn("generatedAtUtc", payload)
         self.assertIn("devices", payload)
