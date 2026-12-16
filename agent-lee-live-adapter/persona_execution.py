@@ -30,6 +30,17 @@ MODULE_PATHS = {
 }
 
 
+# Independently recovered pins from the PR #7 technical review at Standards
+# e6f6b66c5c0a132fb607f643abe420c2af341174. These are identity checks, not
+# authority approval. Self-derived hashes are never accepted as expected values.
+PINNED_MODULE_HASHES = {
+    "engine": "ae12211be58df2ba67d68f9c98dbb9ac6f0f7b259b8d080bd0ab972e48f948e6",
+    "poetry": "3dae0e233297419f84bb0c43465b2413f8e45daaaa644738e4de658341ed7ef0",
+    "lingo": "9c93c415dd3100b554271a4b192001ec0a9db254cb6a64cad5d587e0ae66f985",
+}
+PINNED_HERITAGE_JSON = "3972b99b74f2c3abf751fb6dfc2518bc42619256ae01276c69bf0d9acb6f2607"
+
+
 class PersonaExecutionError(RuntimeError):
     """Raised when original Persona modules cannot be executed safely."""
 
@@ -40,12 +51,20 @@ def sha256_file(path: Path) -> str:
 
 def execute(root: Path, command: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     persona_binding.initialize(str(root))  # canonical identity must verify first
+    observed = {key: sha256_file(root / relative) for key, relative in MODULE_PATHS.items()}
+    for key, expected_hash in PINNED_MODULE_HASHES.items():
+        if observed[key] != expected_hash:
+            raise PersonaExecutionError(
+                f"PERSONA_MODULE_PIN_MISMATCH: {key} sha256={observed[key]} expected={expected_hash}"
+            )
+    if sha256_file(root / "06_HERITAGE" / "agentlee_heritage_canon.json") != PINNED_HERITAGE_JSON:
+        raise PersonaExecutionError("HERITAGE_JSON_PIN_MISMATCH")
     environment = os.environ.copy()
     environment.update(
         {
-            "LEEWAY_EXPECTED_ENGINE_SHA": sha256_file(root / MODULE_PATHS["engine"]),
-            "LEEWAY_EXPECTED_POETRY_SHA": sha256_file(root / MODULE_PATHS["poetry"]),
-            "LEEWAY_EXPECTED_LINGO_SHA": sha256_file(root / MODULE_PATHS["lingo"]),
+            "LEEWAY_EXPECTED_ENGINE_SHA": PINNED_MODULE_HASHES["engine"],
+            "LEEWAY_EXPECTED_POETRY_SHA": PINNED_MODULE_HASHES["poetry"],
+            "LEEWAY_EXPECTED_LINGO_SHA": PINNED_MODULE_HASHES["lingo"],
         }
     )
     completed = subprocess.run(

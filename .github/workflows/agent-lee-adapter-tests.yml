@@ -20,6 +20,10 @@ jobs:
       CANONICAL_BASE: https://raw.githubusercontent.com/4citeB4U/LeeWay-Standards/e6f6b66c5c0a132fb607f643abe420c2af341174/Agent_Lee_Persona_System
       LEEWAY_PERSONA_ROOT_CANONICAL: ${{ github.workspace }}/fixtures/Agent_Lee_Persona_System
       LEEWAY_ENTITY_AUTHORITY: ${{ github.workspace }}/agent-lee-live-adapter/test-fixtures/entity-authority.json
+      LEEWAY_DIVERGENT_SUPERIOR: ${{ github.workspace }}/agent-lee-live-adapter/test-fixtures/leeway-divergent-superior.md
+      LEEWAY_OPENCODE_CONFIG: ${{ github.workspace }}/agent-lee-live-adapter/test-fixtures/opencode.jsonc
+      LEEWAY_CHECKPOINT: ${{ github.workspace }}/agent-lee-live-adapter/test-fixtures/latest-handoff.json
+      LEEWAY_CARRIER_SOURCE: ${{ github.workspace }}/agent-lee-live-adapter/test-fixtures/carrier-server.mjs
       PYTHONPATH: ${{ github.workspace }}/agent-lee-live-adapter
     steps:
       - uses: actions/checkout@v4
@@ -47,3 +51,6 @@ jobs:
       - name: Run deterministic adapter tests
         working-directory: agent-lee-live-adapter
         run: python test_persona_binding.py -v
+      - name: Run voice console source contract tests
+        working-directory: agent-lee-live-adapter
+        run: node --test voice-console.test.mjs

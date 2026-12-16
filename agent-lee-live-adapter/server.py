@@ -168,13 +168,16 @@ def voice(text):
 
 class H(BaseHTTPRequestHandler):
     def cors(self):
-        origin = self.headers.get("Origin", "*")
-        self.send_header("Access-Control-Allow-Origin", origin)
+        allowed = [item.strip() for item in
+                   os.environ.get("LEEWAY_ALLOWED_ORIGINS", "").split(",") if item.strip()]
+        origin = self.headers.get("Origin", "")
+        self.send_header("Access-Control-Allow-Origin", origin if origin in allowed else "null")
         self.send_header("Vary", "Origin")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, " + OWNER_HEADER)
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-LeeWay-CSRF")
         self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
-        self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Access-Control-Allow-Credentials", "true" if origin in allowed else "false")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
 
     def sendb(self, code, data, ctype):
         self.send_response(code)
@@ -184,11 +187,34 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def authorized(self):
+        """Original ingress: service owner grant or validated Zitadel session.
+        Tenant and grant are taken from trusted ingress, never from request JSON."""
+        self.session_tenant = os.environ.get("LEEWAY_SESSION_TENANT", "").strip()
+        self.session_grant = os.environ.get("LEEWAY_SESSION_GRANT", "").strip()
+        introspection = os.environ.get("LEEWAY_ZITADEL_USERINFO_URL", "").strip()
+        cookie = self.headers.get("Cookie", "")
+        if introspection and cookie:
+            try:
+                request = urllib.request.Request(introspection, headers={"Cookie": cookie})
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    identity = json.loads(response.read().decode())
+            except Exception as exc:
+                self.sendb(403, json.dumps({"error": "SESSION_INTROSPECTION_FAILED",
+                                            "detail": str(exc)}).encode(), "application/json")
+                return False
+            scopes = identity.get("scope", "")
+            scopes = scopes.split() if isinstance(scopes, str) else (scopes or [])
+            if identity.get("active") is not True or "agent.lee.use" not in scopes:
+                self.sendb(403, json.dumps({"error": "SESSION_SCOPE_REQUIRED"}).encode(), "application/json")
+                return False
+            self.session_tenant = str(identity.get("tenant") or self.session_tenant)
+            self.session_grant = str(identity.get("grant") or self.session_grant)
+            return True
         expected = os.environ.get("LEEWAY_AGENT_LEE_OWNER_TOKEN", "").strip()
         if not expected:
             self.sendb(503, json.dumps({
                 "error": "AUTHORIZATION_NOT_CONFIGURED",
-                "detail": "Set LEEWAY_AGENT_LEE_OWNER_TOKEN before issuing work.",
+                "detail": "Owner grant or authenticated session ingress required.",
             }).encode(), "application/json")
             return False
         supplied = self.headers.get(OWNER_HEADER, "")
@@ -205,7 +231,14 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path == "/health":
-            return self.sendb(200, json.dumps(context()).encode(), "application/json")
+            return self.sendb(200, json.dumps({
+                "status": "SERVING",
+                "canonicalPersona": True,
+                "personaModuleExecution": PERSONA_MODULES["status"],
+                "claimBoundary": "Minimal health only; detailed state requires authorization.",
+            }).encode(), "application/json")
+        if not self.authorized():
+            return
         if path == "/readiness":
             return self.sendb(200, json.dumps(readiness()).encode(), "application/json")
         if path == "/persona":
@@ -229,9 +262,11 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
-            if self.path in ("/ask", "/speak") and not self.authorized():
+            if not self.authorized():
                 return
             length = int(self.headers.get("Content-Length", "0"))
+            if length < 0 or length > 65536:
+                return self.sendb(413, json.dumps({"error": "REQUEST_BODY_TOO_LARGE"}).encode(), "application/json")
             body = json.loads(self.rfile.read(length) or b"{}")
             if self.path == "/context-plan":
                 try:
@@ -242,9 +277,9 @@ class H(BaseHTTPRequestHandler):
                         str(body.get("mode", "FULL_ACTIVE")),
                         capability=context_orchestrator.provider_capabilities,
                         request_id=str(body.get("requestId", "")),
-                        tenant=str(body.get("tenant", "")),
+                        tenant=self.session_tenant,
                         cancelled=body.get("cancelled") is True,
-                        grant_id=str(body.get("grantId", "")),
+                        grant_id=self.session_grant,
                         resource_tokens=int(body.get("resourceTokens", 0)),
                     )
                     if body.get("checkpoint") is True:

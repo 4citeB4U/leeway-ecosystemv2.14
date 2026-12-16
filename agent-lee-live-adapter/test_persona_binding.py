@@ -166,14 +166,18 @@ class CanonicalPersonaBindingTests(unittest.TestCase):
                 if server.poll() is not None:
                     self.fail(f"runtime exited early with code {server.returncode}")
                 try:
-                    with urllib.request.urlopen("http://127.0.0.1:8770/persona", timeout=5) as response:
+                    with urllib.request.urlopen("http://127.0.0.1:8770/health", timeout=5) as response:
                         if response.status == 200:
                             ready = True
                             break
                 except Exception:
                     time.sleep(0.25)
             self.assertTrue(ready, "runtime health endpoint did not become ready")
-            with urllib.request.urlopen("http://127.0.0.1:8770/persona", timeout=15) as response:
+            persona_request = urllib.request.Request(
+                "http://127.0.0.1:8770/persona",
+                headers={"X-LeeWay-Owner-Token": "test-owner-token"},
+            )
+            with urllib.request.urlopen(persona_request, timeout=15) as response:
                 persona = json.loads(response.read().decode())
             self.assertEqual(persona["status"], "CANONICAL_HASH_VERIFIED")
             self.assertEqual(

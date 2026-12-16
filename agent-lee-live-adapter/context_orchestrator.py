@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import urllib.request
+import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -61,6 +62,25 @@ def canonical_identity_block(root: Path) -> Dict[str, Any]:
 
 
 SEEN_REQUESTS: set[str] = set()
+REPLAY_LOCK = threading.Lock()
+
+
+def reserve_request(request_id: str) -> None:
+    """Atomic replay reservation with an append-only development journal."""
+    with REPLAY_LOCK:
+        if request_id in SEEN_REQUESTS:
+            raise ContextAdmissionError("REQUEST_REPLAYED")
+        directory = os.environ.get("LEEWAY_REPLAY_JOURNAL_DIR", "").strip()
+        if directory:
+            target_dir = Path(directory)
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target = target_dir / (hashlib.sha256(request_id.encode("utf-8")).hexdigest() + ".reserved")
+            try:
+                with target.open("x", encoding="utf-8") as handle:
+                    handle.write(request_id)
+            except FileExistsError as exc:
+                raise ContextAdmissionError("REQUEST_REPLAYED") from exc
+        SEEN_REQUESTS.add(request_id)
 
 
 def provider_capabilities() -> int:
@@ -148,8 +168,6 @@ def build_context_plan(
         raise ContextAdmissionError("TENANT_INVALID")
     if not request_id or len(request_id) > 128:
         raise ContextAdmissionError("REQUEST_ID_INVALID")
-    if request_id in SEEN_REQUESTS:
-        raise ContextAdmissionError("REQUEST_REPLAYED")
     if resource_tokens < 0:
         raise ContextAdmissionError("RESOURCE_TOKENS_INVALID")
     if resource_tokens > 0 and (not grant_id or len(grant_id) > 128):
@@ -157,7 +175,7 @@ def build_context_plan(
     target = admitted_tokens(admitted, capability)
     if resource_tokens > target:
         raise ContextAdmissionError("RESOURCE_ADMISSION_EXCEEDED")
-    SEEN_REQUESTS.add(request_id)
+    reserve_request(request_id)
     if profile_tokens not in PROFILE_TOKENS:
         raise ContextAdmissionError("PROFILE_NOT_DEFINED: " + str(profile_tokens))
     if profile_tokens > target:
