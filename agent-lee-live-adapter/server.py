@@ -40,22 +40,31 @@ def matrix_provider(**request):
     token = os.environ.get("LEEWAY_MODEL_MATRIX_PROVIDER_TOKEN", "").strip()
     if not endpoint or not token:
         raise model_matrix.MatrixError("MATRIX_PROVIDER_NOT_BOUND")
-    payload = json.dumps({key: value for key, value in request.items() if key != "cancel"}).encode()
+    from urllib.parse import urlparse
+    parsed = urlparse(endpoint)
+    if parsed.scheme not in ("https", "http") or (parsed.scheme == "http" and parsed.hostname not in ("127.0.0.1", "localhost")):
+        raise model_matrix.MatrixError("MATRIX_PROVIDER_ENDPOINT_REJECTED")
+    payload = json.dumps(request).encode()  # cancellation is propagated, never stripped
     req = urllib.request.Request(
         endpoint, data=payload, method="POST",
         headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
     )
     with urllib.request.urlopen(req, timeout=30) as response:
-        return json.loads(response.read().decode())
+        if response.geturl() != endpoint:
+            raise model_matrix.MatrixError("MATRIX_PROVIDER_REDIRECT_REJECTED")
+        raw = response.read(262144 + 1)
+        if len(raw) > 262144:
+            raise model_matrix.MatrixError("MATRIX_PROVIDER_RESPONSE_TOO_LARGE")
+        return json.loads(raw.decode())
 
 
-def mc_evaluator(models):
+def mc_evaluator(payload):
     endpoint = os.environ.get("LEEWAY_MC_EVALUATOR_URL", "").strip()
     token = os.environ.get("LEEWAY_MC_EVALUATOR_TOKEN", "").strip()
     if not endpoint or not token:
         raise model_matrix.MatrixError("MACHINE_CONSCIOUSNESS_NOT_BOUND")
     req = urllib.request.Request(
-        endpoint, data=json.dumps({"models": models}).encode(), method="POST",
+        endpoint, data=json.dumps(payload).encode(), method="POST",
         headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
     )
     with urllib.request.urlopen(req, timeout=30) as response:
@@ -303,15 +312,18 @@ class H(BaseHTTPRequestHandler):
                     manifest = model_matrix.load_manifest(
                         os.environ.get("LEEWAY_MODEL_HUB_MANIFEST", "")
                     )
-                    specs = model_matrix.reconcile_manifest(
+                    reconciled = model_matrix.reconcile_manifest(
                         manifest, str(body.get("modality", "text"))
                     )
                     targets = model_matrix.select_models(
-                        specs, str(body.get("mode", "")),
+                        reconciled, str(body.get("mode", "")),
                         [str(item) for item in body.get("modelIds", [])],
                     )
+                    grants = json.loads(os.environ.get("LEEWAY_MATRIX_GRANTS", "{}"))
                     budget = {
-                        "maxConcurrent": int(os.environ.get("LEEWAY_MATRIX_MAX_CONCURRENT", str(len(targets))))
+                        "maxConcurrent": int(os.environ.get("LEEWAY_MATRIX_MAX_CONCURRENT", str(len(targets)))),
+                        "grants": grants,
+                        "aggregateGrant": os.environ.get("LEEWAY_MATRIX_AGGREGATE_GRANT", ""),
                     }
                     execution = model_matrix.dispatch(
                         targets,

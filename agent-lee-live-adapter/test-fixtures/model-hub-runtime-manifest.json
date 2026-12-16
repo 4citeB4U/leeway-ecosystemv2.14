@@ -1,53 +1,50 @@
 {
+  "revision": "fixture-2",
+  "source": "FIXTURE_MODEL_HUB_MANIFEST",
   "models": [
     {
+      "modality": "text",
+      "implementationSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "admitted": true,
+      "expiryValid": true,
+      "issuerVerified": true,
+      "qualification": "FIXTURE",
+      "catalogSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "id": "gemma-3-1b-q4km",
-      "tokenizerSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "catalogSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "admitted": true,
-      "modality": "text",
-      "qualification": "FIXTURE"
+      "tokenizerSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     },
     {
+      "modality": "text",
+      "implementationSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "admitted": true,
+      "expiryValid": true,
+      "issuerVerified": true,
+      "qualification": "FIXTURE",
+      "catalogSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "id": "qwen-3-5-4b-local",
-      "tokenizerSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-      "catalogSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-      "admitted": true,
-      "modality": "text",
-      "qualification": "FIXTURE"
+      "tokenizerSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     },
     {
+      "modality": "text",
+      "implementationSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "admitted": true,
+      "expiryValid": true,
+      "issuerVerified": true,
+      "qualification": "FIXTURE",
+      "catalogSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "id": "gemma-4-e4b-local",
-      "tokenizerSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "catalogSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-      "admitted": true,
-      "modality": "text",
-      "qualification": "FIXTURE"
+      "tokenizerSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     },
     {
-      "id": "qwen3-vl-8b",
-      "tokenizerSha256": "1111111111111111111111111111111111111111111111111111111111111111",
-      "catalogSha256": "2222222222222222222222222222222222222222222222222222222222222222",
-      "admitted": true,
       "modality": "multimodal",
-      "qualification": "FIXTURE"
-    },
-    {
-      "id": "wan2.1-t2v-1.3b",
-      "tokenizerSha256": "3333333333333333333333333333333333333333333333333333333333333333",
-      "catalogSha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "implementationSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "admitted": true,
-      "modality": "video",
-      "qualification": "FIXTURE"
-    },
-    {
-      "id": "ollama-legacy",
-      "tokenizerSha256": "5555555555555555555555555555555555555555555555555555555555555555",
-      "catalogSha256": "6666666666666666666666666666666666666666666666666666666666666666",
-      "backend": "ollama",
-      "admitted": true,
-      "modality": "text"
+      "expiryValid": true,
+      "issuerVerified": true,
+      "qualification": "FIXTURE",
+      "catalogSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "id": "qwen3-vl-8b",
+      "tokenizerSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
-  ],
-  "schema": "leeway.model-hub.runtime-manifest.v1"
+  ]
 }
