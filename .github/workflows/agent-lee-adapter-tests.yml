@@ -63,3 +63,16 @@ jobs:
       - name: Run continuous conversation console tests
         working-directory: agent-lee-live-adapter
         run: node --test conversation-console.test.mjs
+      - uses: actions/checkout@v4
+        with:
+          repository: 4citeB4U/LeeWay-Voice-Fabric
+          ref: 1445228f868b15a40e114be15c974672de10f1a3
+          path: fixtures/original-voice-fabric
+          persist-credentials: false
+      - name: Execute original pinned Voice Fabric conversation engine
+        working-directory: agent-lee-live-adapter
+        env:
+          LEEWAY_TEST_VOICE_ROOT: ${{ github.workspace }}/fixtures/original-voice-fabric
+        run: |
+          test "$(git -C "$LEEWAY_TEST_VOICE_ROOT" rev-parse HEAD)" = 1445228f868b15a40e114be15c974672de10f1a3
+          node --test conversation-console.functional.test.mjs
