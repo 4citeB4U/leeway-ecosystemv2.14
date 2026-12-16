@@ -37,7 +37,16 @@ VARS = {
 
 
 class Handler(BaseHTTPRequestHandler):
+    redirected_hits = 0
+
     def do_GET(self):
+        if self.path == "/redirect/health":
+            self.send_response(302)
+            self.send_header("Location", "/redirect-target/health")
+            self.end_headers()
+            return
+        if self.path == "/redirect-target/health":
+            Handler.redirected_hits += 1
         payload = PAYLOADS.get(self.path, {"error": "UNKNOWN"})
         data = json.dumps(payload).encode()
         self.send_response(200)
@@ -77,8 +86,10 @@ class HostedBindingTests(unittest.TestCase):
     def test_01_all_bindings_verified(self):
         self.bind()
         result = hosted_binding.verify()
-        self.assertTrue(result["operational"])
-        self.assertEqual(result["blockers"], [])
+        self.assertTrue(result["healthProbesPassed"])
+        self.assertFalse(result["operational"])
+        self.assertFalse(result["productionReady"])
+        self.assertEqual(result["blockers"], ["GOVERNED_OPERATION_ACCEPTANCE_NOT_OBSERVED"])
 
     def test_02_missing_binding_fails_closed(self):
         self.bind()
@@ -107,6 +118,26 @@ class HostedBindingTests(unittest.TestCase):
         result = hosted_binding.verify()
         self.assertFalse(result["operational"])
         self.assertEqual(result["primaryPcFallback"], "PROHIBITED")
+
+    def test_06_non_object_health_is_denied(self):
+        self.bind()
+        old = PAYLOADS["/voice/health"]
+        try:
+            for value in (None, [], "ready", True):
+                PAYLOADS["/voice/health"] = value
+                result = hosted_binding.verify()
+                self.assertFalse(result["healthProbesPassed"])
+                self.assertIn("LEEWAY_VOICE_URL:SCHEMA_MISMATCH", result["blockers"])
+        finally:
+            PAYLOADS["/voice/health"] = old
+
+    def test_07_redirect_not_followed(self):
+        self.bind()
+        Handler.redirected_hits = 0
+        os.environ["LEEWAY_VOICE_URL"] = f"http://127.0.0.1:{self.port}/redirect"
+        result = hosted_binding.verify()
+        self.assertIn("LEEWAY_VOICE_URL:REDIRECT_REJECTED", result["blockers"])
+        self.assertEqual(Handler.redirected_hits, 0)
 
 
 if __name__ == "__main__":
