@@ -33,6 +33,11 @@ class BindingError(RuntimeError):
     """Raised when a required hosted binding is missing or unverified."""
 
 
+class RejectRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise BindingError("REDIRECT_REJECTED")
+
+
 def probe(name: str, schema_check) -> Dict[str, object]:
     raw = os.environ.get(name, "").strip()
     if not raw:
@@ -46,14 +51,19 @@ def probe(name: str, schema_check) -> Dict[str, object]:
     try:
         request = urllib.request.Request(raw + ("/health" if not raw.endswith("/health") else ""),
                                          headers={"Accept": "application/json"})
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with urllib.request.build_opener(RejectRedirect()).open(request, timeout=5) as response:
             if response.geturl() != request.full_url:
                 return {"name": name, "configured": True, "verified": False, "reason": "REDIRECT_REJECTED"}
-            payload = json.loads(response.read(65536).decode())
+            raw_payload = response.read(65537)
+            if len(raw_payload) > 65536:
+                return {"name": name, "configured": True, "verified": False, "reason": "RESPONSE_TOO_LARGE"}
+            payload = json.loads(raw_payload.decode())
+    except BindingError:
+        return {"name": name, "configured": True, "verified": False, "reason": "REDIRECT_REJECTED"}
     except Exception as exc:
         return {"name": name, "configured": True, "verified": False,
                 "reason": "PROBE_FAILED", "detail": type(exc).__name__}
-    if not schema_check(payload):
+    if not isinstance(payload, dict) or not schema_check(payload):
         return {"name": name, "configured": True, "verified": False, "reason": "SCHEMA_MISMATCH"}
     return {"name": name, "configured": True, "verified": True, "reason": "VERIFIED"}
 
@@ -70,14 +80,16 @@ def verify() -> Dict[str, object]:
               lambda value: value.get("identity") == "LEEWAY_MACHINE_CONSCIOUSNESS"),
         probe("LEEWAY_CONTINUUM_URL", lambda value: value.get("status") in ("READY", "PASS")),
     ]
-    operational = all(item["verified"] is True for item in checks)
+    health_passed = all(item["verified"] is True for item in checks)
     return {
         "schema": "leeway.agent-lee.hosted-bindings.v1",
-        "operational": operational,
-        "productionReady": operational,
+        "healthProbesPassed": health_passed,
+        "operational": False,
+        "productionReady": False,
+        "operationAcceptance": "NOT_OBSERVED",
         "checks": checks,
         "blockers": [item["name"] + ":" + str(item["reason"]) for item in checks
-                     if item["verified"] is not True],
+                     if item["verified"] is not True] + ["GOVERNED_OPERATION_ACCEPTANCE_NOT_OBSERVED"],
         "claimBoundary": "Endpoint verification is not Veritas, receipt, physical audibility or sustained 24/7 evidence.",
         "primaryPcFallback": "PROHIBITED",
     }
