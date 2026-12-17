@@ -178,19 +178,31 @@ def context():
     return out
 
 
-def answer(question, live_context):
+def answer(question, live_context, *, conversation=None):
     request = persona_binding.build_inference_request(
         PERSONA_ROOT,
         question,
         task_context="Original Agent Lee live bridge; governed response required.",
+        conversation=conversation,
     )
     request["LIVE_CONTEXT"] = live_context
     token = os.environ.get("LEEWAY_AGENT_LEE_INFERENCE_TOKEN", "").strip()
-    headers = {"Authorization": "Bearer " + token} if token else {}
+    if not token:
+        raise persona_binding.PersonaInitializationError("INFERENCE_PROVIDER_AUTHENTICATION_REQUIRED")
+    headers = {"Authorization": "Bearer " + token}
     response = postj(request["endpoint"], request, headers=headers)
+    if not isinstance(response, dict):
+        raise persona_binding.PersonaInitializationError("INFERENCE_RESPONSE_INVALID")
+    for key in ("sessionId", "turnId"):
+        if key in request and response.get(key) != request[key]:
+            raise persona_binding.PersonaInitializationError("INFERENCE_RESPONSE_CORRELATION_UNVERIFIED")
     text = response.get("text") or response.get("answer") or response.get("response") or ""
+    if not isinstance(text, str):
+        raise persona_binding.PersonaInitializationError("INFERENCE_RESPONSE_TEXT_INVALID")
     return str(text).strip(), {
-        "provider": request["endpoint"],
+        "provider": "CONFIGURED_ORIGINAL_PROVIDER",
+        "correlation": {key: response[key] for key in ("sessionId", "turnId") if key in request},
+        "historyState": "CLIENT_CONTEXT_NOT_CANONICAL_CONTINUUM",
         "personaSource": request["personaSource"],
         "done": response.get("done"),
         "evalCount": response.get("eval_count"),
@@ -382,12 +394,14 @@ class H(BaseHTTPRequestHandler):
                 except persona_execution.PersonaExecutionError as exc:
                     return self.sendb(422, json.dumps({"error": str(exc)}).encode(), "application/json")
             if self.path == "/ask":
-                question = (body.get("question") or "").strip()
-                if not question:
-                    raise ValueError("empty question")
+                try:
+                    turn = persona_binding.conversation_input(body)
+                except persona_binding.PersonaInitializationError as exc:
+                    return self.sendb(400, json.dumps({"error": str(exc)}).encode(), "application/json")
+                question = turn["question"]
                 started = time.time()
                 pre = context()
-                text, model = answer(question, pre)
+                text, model = answer(question, pre, conversation=body)
                 post = context()
                 receipt = {
                     "status": "EXECUTED_ANSWER" if text else "NO_PROVIDER_OUTPUT",
@@ -407,7 +421,7 @@ class H(BaseHTTPRequestHandler):
                     "latency_ms": {"reasoning": round((time.time() - started) * 1000)},
                     "evidenceBoundary": "Runtime output only; not Veritas, Receipt or production acceptance.",
                 }
-                return self.sendb(200, json.dumps({"answer": text, "receipt": receipt}).encode(), "application/json")
+                return self.sendb(200, json.dumps({"answer": text, "receipt": receipt, **model["correlation"], "historyState": model["historyState"]}).encode(), "application/json")
             if self.path == "/speak":
                 text = (body.get("text") or "").strip()
                 if not text:
