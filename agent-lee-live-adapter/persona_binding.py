@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -202,17 +203,59 @@ def js_string_units(text: str) -> int:
     return sum(2 if ord(character) > 0xFFFF else 1 for character in text)
 
 
-def measure_persona_budget(root: Path, question: str = "") -> Dict[str, Any]:
-    system = build_system_prompt(root)
-    units = js_string_units(system) + js_string_units(question)
+# Rabbit — Creator-authorized continuation of original conversation adapter.
+def conversation_input(body: Dict[str, Any]) -> Dict[str, Any]:
+    """Client conversation data is never an authorization or durable-memory record."""
+    if not isinstance(body, dict) or set(body) - {"question", "history", "sessionId", "turnId"}:
+        raise PersonaInitializationError("CONVERSATION_REQUEST_FIELDS_INVALID")
+    question = body.get("question")
+    if not isinstance(question, str) or not question.strip() or js_string_units(question) > 4096:
+        raise PersonaInitializationError("CONVERSATION_QUESTION_INVALID")
+    question = question.strip()
+    history = body.get("history", [])
+    if not isinstance(history, list) or len(history) > 128:
+        raise PersonaInitializationError("CONVERSATION_HISTORY_INVALID")
+    messages = []
+    for index, entry in enumerate(history):
+        expected = "user" if index % 2 == 0 else "agent-lee"
+        if not isinstance(entry, dict) or set(entry) != {"role", "text"} or entry["role"] != expected:
+            raise PersonaInitializationError("CONVERSATION_HISTORY_ROLE_INVALID")
+        text = entry["text"]
+        if not isinstance(text, str) or not text.strip() or js_string_units(text) > 12000:
+            raise PersonaInitializationError("CONVERSATION_HISTORY_TEXT_INVALID")
+        messages.append({"role": "user" if expected == "user" else "assistant", "content": text.strip()})
+    if len(messages) % 2:
+        if messages[-1]["content"] != question:
+            raise PersonaInitializationError("CONVERSATION_FINAL_QUESTION_MISMATCH")
+    else:
+        messages.append({"role": "user", "content": question})
+    ids = {}
+    if "sessionId" in body or "turnId" in body:
+        for key in ("sessionId", "turnId"):
+            value = body.get(key)
+            if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,159}", value):
+                raise PersonaInitializationError("CONVERSATION_CORRELATION_INVALID")
+            ids[key] = value
+    if history and not ids:
+        raise PersonaInitializationError("CONVERSATION_CORRELATION_REQUIRED")
+    return {"question": question, "messages": messages, **ids}
+
+
+def measure_persona_budget(root: Path, question: str = "", *, task_context: str = "No task context supplied.",
+                           messages: Optional[List[Dict[str, str]]] = None) -> Dict[str, Any]:
+    system = build_system_prompt(root, task_context)
+    message_units = sum(js_string_units(m["content"]) for m in messages) if messages is not None else js_string_units(question)
+    units = js_string_units(system) + message_units
     return {
         "systemJsUnits": js_string_units(system),
         "questionJsUnits": js_string_units(question),
+        "messageJsUnits": message_units,
         "totalJsUnits": units,
         "providerLimitJsUnits": MAX_PROMPT_JS_UNITS,
         "overBy": max(0, units - MAX_PROMPT_JS_UNITS),
         "fits": units <= MAX_PROMPT_JS_UNITS,
         "maxNewTokens": MAX_NEW_TOKENS,
+        "claimBoundary": "Preliminary content units only; provider tokenizer/template admission remains required.",
     }
 
 
@@ -220,31 +263,34 @@ def build_inference_request(
     root: Path,
     question: str,
     task_context: str = "No task context supplied.",
+    *, conversation: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Build the governed provider request. No Ollama or llama.cpp route exists."""
+    """Preserve canonical identity and conversation data, without truncation."""
     endpoint = os.environ.get("LEEWAY_AGENT_LEE_INFERENCE_URL", "").strip()
     if not endpoint:
         raise PersonaInitializationError(
-            "INFERENCE_PROVIDER_NOT_CONFIGURED: LEEWAY_AGENT_LEE_INFERENCE_URL "
-            "must name an authorized original LeeWay inference provider. "
+            "INFERENCE_PROVIDER_NOT_CONFIGURED: authorized original LeeWay provider required. "
             "Ollama/llama.cpp fallback is prohibited."
         )
-    budget = measure_persona_budget(root, question)
+    turn = conversation_input(conversation if conversation is not None else {"question": question})
+    if turn["question"] != question.strip():
+        raise PersonaInitializationError("CONVERSATION_FINAL_QUESTION_MISMATCH")
+    budget = measure_persona_budget(root, question, task_context=task_context, messages=turn["messages"])
     if not budget["fits"]:
         raise PersonaInitializationError(
-            "PERSONA_CONTEXT_BUDGET_EXCEEDED: canonical Superior Prompt and Heritage "
+            "PERSONA_CONTEXT_BUDGET_EXCEEDED: complete canonical identity and conversation "
             f"consume {budget['totalJsUnits']} JS string units against qualified GPU "
             f"client limit {budget['providerLimitJsUnits']} (over by {budget['overBy']}). "
             "Silent truncation, identity omission and unauthorized providers are prohibited. "
             "Owner action: extend the qualified Model Hub/GPU context interface."
         )
-    system = build_system_prompt(root, task_context)
     return {
         "endpoint": endpoint,
         "schema": "leeway.agent-lee.inference-request.v1",
         "personaSource": f"{CANONICAL_SOURCE}@{CANONICAL_COMMIT}",
-        "system": system,
-        "messages": [{"role": "user", "content": question}],
+        "system": build_system_prompt(root, task_context),
+        "messages": turn["messages"],
+        **{key: turn[key] for key in ("sessionId", "turnId") if key in turn},
         "maxNewTokens": MAX_NEW_TOKENS,
         "authorization": "OWNER_GRANT_REQUIRED",
     }
