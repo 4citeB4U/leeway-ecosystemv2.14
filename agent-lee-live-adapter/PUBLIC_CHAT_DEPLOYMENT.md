@@ -26,3 +26,9 @@ Run python -m unittest -v test_public_chat.py with the pinned persona checkout a
 The Dockerfile packages the original server and seven pinned canonical Persona assets. Build with `docker build -t leeway-agent-lee agent-lee-live-adapter`. The image listens on PORT and runs as a non-root user. The existing adapter CI builds the image and checks /health. That check establishes startup and Persona module execution only.
 
 For an authorized host, set the build root to `agent-lee-live-adapter` and use the included Dockerfile. Configure HTTPS ingress, the original qualified inference provider and server-only credentials through the host's protected configuration. Keep public chat disabled until owner approval, edge controls, provider qualification and independent release acceptance. The current 4096-unit provider limit still blocks live inference. Never use /health as production conversation acceptance.
+
+## Approved voice
+
+Public playback is disabled by default. An authorized host may bind the original Voice Fabric `/synthesize` interface through `LEEWAY_AGENT_LEE_VOICE_SYNTHESIS_URL`, select the approved `LEEWAY_AGENT_LEE_VOICE_ID`, and supply `LEEWAY_AGENT_LEE_VOICE_TOKEN` for HTTPS ingress. Enable `LEEWAY_AGENT_LEE_PUBLIC_VOICE_ENABLED=true` only after approval and edge abuse controls. The same public origin allowlist and process bounds apply. The browser receives WAV audio from the original carrier. No browser TTS fallback is selected. The local HTTP exception is for loopback development only.
+
+The HTTP regression uses a test-only synthesis fixture and verifies WAV transport. Actual approved voice identity, audibility and production qualification require separate evidence. Responses longer than 1500 characters cannot be synthesized through this route.

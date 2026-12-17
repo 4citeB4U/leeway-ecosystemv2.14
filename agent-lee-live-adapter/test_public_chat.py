@@ -9,6 +9,9 @@
 # Engineering Loop Maintained: INVESTIGATE → DIAGNOSE → PLAN → IMPLEMENT → TEST → VALIDATE → REPAIR → RETEST → VERIFY → EVIDENCE → CHECKPOINT → CONTINUE
 # LeeWay Standards Upheld: No production credentials, no external model claims
 import json
+import base64
+import io
+import wave
 import os
 import socket
 import subprocess
@@ -29,6 +32,21 @@ ROOT = Path(__file__).resolve().parent
 class ProviderFixture(BaseHTTPRequestHandler):
     def do_POST(self):
         payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/synthesize":
+            if payload.get("voiceId") != "fixture-voice":
+                self.send_error(400)
+                return
+            buffer = io.BytesIO()
+            with wave.open(buffer, "wb") as wav:
+                wav.setnchannels(1)
+                wav.setsampwidth(2)
+                wav.setframerate(24000)
+                wav.writeframes(b"\0\0" * 24)
+            result = json.dumps({"format": "wav", "audioContent": base64.b64encode(buffer.getvalue()).decode()}).encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(result)
+            return
         result = json.dumps({"answer": "Test fixture response", "sessionId": payload.get("sessionId"),
                              "turnId": payload.get("turnId")}).encode()
         self.send_response(200)
@@ -79,6 +97,10 @@ class PublicChatTests(unittest.TestCase):
         env = dict(os.environ, PORT=str(port), LEEWAY_AGENT_LEE_HOST="127.0.0.1",
                    LEEWAY_ALLOWED_ORIGINS="https://leewayindustrues.com",
                    LEEWAY_AGENT_LEE_PUBLIC_CHAT_ENABLED="true",
+                   LEEWAY_AGENT_LEE_PUBLIC_VOICE_ENABLED="true",
+                   LEEWAY_AGENT_LEE_VOICE_ID="fixture-voice",
+                   LEEWAY_AGENT_LEE_VOICE_SYNTHESIS_URL=f"http://127.0.0.1:{provider.server_port}/synthesize",
+                   LEEWAY_AGENT_LEE_VOICE_TOKEN="",
                    LEEWAY_AGENT_LEE_OWNER_TOKEN="test-owner-token",
                    LEEWAY_AGENT_LEE_INFERENCE_TOKEN="test-provider-token",
                    LEEWAY_AGENT_LEE_INFERENCE_URL=f"http://127.0.0.1:{provider.server_port}/infer")
@@ -128,6 +150,14 @@ class PublicChatTests(unittest.TestCase):
             self.assertEqual(answer["error"], "AGENT_LEE_UNAVAILABLE")
         self.assertEqual(post("/public/ask", "https://other.example")[0], 404)
         self.assertEqual(post("/ask", "https://leewayindustrues.com")[0], 403)
+        voice_request = urllib.request.Request(base + "/public/speak",
+            data=json.dumps({"text": "Hello"}).encode(),
+            headers={"Content-Type": "application/json", "Origin": "https://leewayindustrues.com"})
+        with urllib.request.urlopen(voice_request, timeout=20) as response:
+            audio = response.read()
+            self.assertEqual(response.headers.get_content_type(), "audio/wav")
+            self.assertEqual((audio[:4], audio[8:12]), (b"RIFF", b"WAVE"))
+
 
 
 if __name__ == "__main__":

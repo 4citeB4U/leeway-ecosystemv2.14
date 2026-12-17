@@ -43,6 +43,7 @@ import persona_execution
 import model_matrix
 import hosted_binding
 import public_chat
+import public_voice
 
 PUBLIC_CHAT_LIMIT = public_chat.configured_limit()
 
@@ -383,7 +384,34 @@ class H(BaseHTTPRequestHandler):
         finally:
             PUBLIC_CHAT_LIMIT.release()
 
+    def public_speak(self):
+        if not public_chat.allowed_origin(self.headers.get("Origin", "")):
+            return self.sendb(404, b'{"error":"PUBLIC_VOICE_UNAVAILABLE"}', "application/json")
+        if os.environ.get("LEEWAY_AGENT_LEE_PUBLIC_VOICE_ENABLED", "").lower() != "true":
+            return self.sendb(503, b'{"error":"PUBLIC_VOICE_UNAVAILABLE"}', "application/json")
+        if self.headers.get("Transfer-Encoding") or self.headers.get_content_type() != "application/json":
+            return self.sendb(415, b'{"error":"JSON_REQUIRED"}', "application/json")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 16000:
+                return self.sendb(413, b'{"error":"BODY_SIZE_INVALID"}', "application/json")
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict) or set(body) != {"text"} or not isinstance(body["text"], str) or not body["text"].strip() or len(body["text"]) > 1500:
+                raise ValueError()
+        except (ValueError, TypeError):
+            return self.sendb(400, b'{"error":"VOICE_REQUEST_INVALID"}', "application/json")
+        if not PUBLIC_CHAT_LIMIT.acquire():
+            return self.sendb(429, b'{"error":"PUBLIC_CHAT_BUSY"}', "application/json")
+        try:
+            return self.sendb(200, public_voice.synthesize(body["text"]), "audio/wav")
+        except Exception:
+            return self.sendb(503, b'{"error":"PUBLIC_VOICE_UNAVAILABLE"}', "application/json")
+        finally:
+            PUBLIC_CHAT_LIMIT.release()
+
     def do_POST(self):
+        if self.path == "/public/speak":
+            return self.public_speak()
         if self.path == "/public/ask":
             return self.public_answer()
         try:

@@ -20,7 +20,7 @@ RUN mkdir -p 05_MANIFEST && curl -fsSL --retry 3 'https://raw.githubusercontent.
 RUN mkdir -p 06_HERITAGE && curl -fsSL --retry 3 'https://raw.githubusercontent.com/4citeB4U/LeeWay-Standards/e6f6b66c5c0a132fb607f643abe420c2af341174/Agent_Lee_Persona_System/06_HERITAGE/agentlee_heritage_canon.json' -o '06_HERITAGE/agentlee_heritage_canon.json' && echo '3972b99b74f2c3abf751fb6dfc2518bc42619256ae01276c69bf0d9acb6f2607  06_HERITAGE/agentlee_heritage_canon.json' | sha256sum -c -
 RUN mkdir -p 06_HERITAGE && curl -fsSL --retry 3 'https://raw.githubusercontent.com/4citeB4U/LeeWay-Standards/e6f6b66c5c0a132fb607f643abe420c2af341174/Agent_Lee_Persona_System/06_HERITAGE/agentlee_heritage_canon.md' -o '06_HERITAGE/agentlee_heritage_canon.md' && echo '27bcfabee0ae9cb478cf0cef4ea48939be07f4e1396a54b7f756dced6baecb44  06_HERITAGE/agentlee_heritage_canon.md' | sha256sum -c -
 WORKDIR /app
-COPY server.py persona_binding.py persona_execution.py persona_modules_bridge.cjs context_orchestrator.py model_matrix.py hosted_binding.py public_chat.py /app/
+COPY server.py persona_binding.py persona_execution.py persona_modules_bridge.cjs context_orchestrator.py model_matrix.py hosted_binding.py public_chat.py public_voice.py /app/
 RUN mkdir -p /app/audio && chown node:node /app /app/audio
 ENV LEEWAY_PERSONA_ROOT=/opt/leeway/persona/Agent_Lee_Persona_System \
     LEEWAY_AGENT_LEE_HOST=0.0.0.0 \
