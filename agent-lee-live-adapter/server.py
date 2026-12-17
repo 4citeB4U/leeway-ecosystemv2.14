@@ -1,3 +1,13 @@
+# LEX
+# HEADER — WHO / WHAT / WHEN / WHERE / HOW / WHY
+# Who: Lex (Codex), supporting Agent Lee integration
+# What: Reject matrix provider redirects before forwarding credentials
+# When: 2026-12-17 01:30 CST, 01:00 cycle
+# Where: Agent Lee live adapter
+# How: Reuse the existing redirect rejection handler and exercise a loopback regression
+# Why: Prevent a redirected request from reaching an unapproved destination
+# Engineering Loop Maintained: INVESTIGATE → DIAGNOSE → PLAN → IMPLEMENT → TEST → VALIDATE → REPAIR → RETEST → VERIFY → EVIDENCE → CHECKPOINT → CONTINUE
+# LeeWay Standards Upheld: Original ownership, bounded execution, zero overwrite
 # LEEWAY HEADER — DO NOT REMOVE
 # REGION: LEEWAY.AGENT_LEE.RUNTIME.LIVE_BRIDGE
 # TAG: LEEWAY.AGENT_LEE_LIVE_BRIDGE.CANONICAL_PERSONA.V2
@@ -50,7 +60,11 @@ def matrix_provider(**request):
         endpoint, data=payload, method="POST",
         headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
     )
-    with urllib.request.urlopen(req, timeout=30) as response:
+    try:
+        response = urllib.request.build_opener(hosted_binding.RejectRedirect()).open(req, timeout=30)
+    except hosted_binding.BindingError as exc:
+        raise model_matrix.MatrixError("MATRIX_PROVIDER_REDIRECT_REJECTED") from exc
+    with response:
         if response.geturl() != endpoint:
             raise model_matrix.MatrixError("MATRIX_PROVIDER_REDIRECT_REJECTED")
         raw = response.read(262144 + 1)

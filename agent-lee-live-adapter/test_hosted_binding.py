@@ -1,3 +1,13 @@
+# LEX
+# HEADER — WHO / WHAT / WHEN / WHERE / HOW / WHY
+# Who: Lex (Codex), supporting Agent Lee integration
+# What: Reject matrix provider redirects before forwarding credentials
+# When: 2026-12-17 01:30 CST, 01:00 cycle
+# Where: Agent Lee live adapter
+# How: Reuse the existing redirect rejection handler and exercise a loopback regression
+# Why: Prevent a redirected request from reaching an unapproved destination
+# Engineering Loop Maintained: INVESTIGATE → DIAGNOSE → PLAN → IMPLEMENT → TEST → VALIDATE → REPAIR → RETEST → VERIFY → EVIDENCE → CHECKPOINT → CONTINUE
+# LeeWay Standards Upheld: Original ownership, bounded execution, zero overwrite
 # LEEWAY HEADER — DO NOT REMOVE
 # REGION: LEEWAY.AGENT_LEE.RUNTIME.HOSTED_BINDING.TESTS
 # TAG: LEEWAY.AGENT_LEE.HOSTED_BINDING.TESTS.V1
@@ -10,10 +20,15 @@
 # LICENSE: Existing LeeWay source terms remain unchanged.
 """Synthetic binding tests. No hosted service is claimed as live."""
 
+import ast
 import json
+import urllib.request
+import model_matrix
 import os
 import threading
 import unittest
+import unittest.mock
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import hosted_binding
@@ -40,6 +55,8 @@ class Handler(BaseHTTPRequestHandler):
     redirected_hits = 0
 
     def do_GET(self):
+        if self.path == "/matrix-target":
+            Handler.redirected_hits += 1
         if self.path == "/redirect/health":
             self.send_response(302)
             self.send_header("Location", "/redirect-target/health")
@@ -54,6 +71,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def do_POST(self):
+        if self.path == "/matrix-redirect":
+            self.send_response(302)
+            self.send_header("Location", "/matrix-target")
+            self.end_headers()
+            return
+        Handler.redirected_hits += 1
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"{}")
 
     def log_message(self, *args):
         pass
@@ -137,6 +165,23 @@ class HostedBindingTests(unittest.TestCase):
         os.environ["LEEWAY_VOICE_URL"] = f"http://127.0.0.1:{self.port}/redirect"
         result = hosted_binding.verify()
         self.assertIn("LEEWAY_VOICE_URL:REDIRECT_REJECTED", result["blockers"])
+        self.assertEqual(Handler.redirected_hits, 0)
+
+    def test_08_matrix_provider_rejects_redirect_before_following(self):
+        # Load only the original transport function to avoid starting the Persona runtime.
+        source = (Path(__file__).parent / "server.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "matrix_provider")
+        scope = {"os": os, "json": json, "urllib": urllib, "model_matrix": model_matrix,
+                 "hosted_binding": hosted_binding}
+        exec(compile(ast.Module(body=[function], type_ignores=[]), "server.py", "exec"), scope)
+        Handler.redirected_hits = 0
+        with unittest.mock.patch.dict(os.environ, {
+            "LEEWAY_MODEL_MATRIX_PROVIDER_URL": f"http://127.0.0.1:{self.port}/matrix-redirect",
+            "LEEWAY_MODEL_MATRIX_PROVIDER_TOKEN": "synthetic-test-token",
+        }):
+            with self.assertRaises(model_matrix.MatrixError):
+                scope["matrix_provider"](modelId="fixture")
         self.assertEqual(Handler.redirected_hits, 0)
 
 
