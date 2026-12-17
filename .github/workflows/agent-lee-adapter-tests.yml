@@ -60,6 +60,11 @@ jobs:
       - name: Run hosted binding verification tests
         working-directory: agent-lee-live-adapter
         run: python test_hosted_binding.py -v
+      - name: Run public conversation HTTP tests
+        working-directory: agent-lee-live-adapter
+        env:
+          LEEWAY_PERSONA_ROOT: ${{ github.workspace }}/fixtures/Agent_Lee_Persona_System
+        run: python -m unittest -v test_public_chat.py
       - name: Run continuous conversation console tests
         working-directory: agent-lee-live-adapter
         run: node --test conversation-console.test.mjs
