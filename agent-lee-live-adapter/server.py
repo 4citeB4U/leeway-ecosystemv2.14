@@ -82,8 +82,13 @@ def mc_evaluator(payload):
         endpoint, data=json.dumps(payload).encode(), method="POST",
         headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
     )
-    with urllib.request.urlopen(req, timeout=30) as response:
-        return json.loads(response.read().decode())
+    try:
+        with urllib.request.build_opener(hosted_binding.RejectRedirect()).open(req, timeout=30) as response:
+            if response.geturl() != req.full_url:
+                raise hosted_binding.BindingError("REDIRECT_REJECTED")
+            return json.loads(response.read().decode())
+    except hosted_binding.BindingError as exc:
+        raise model_matrix.MatrixError("MACHINE_CONSCIOUSNESS_REDIRECT_REJECTED") from exc
 AUDIO = ROOT / "audio"
 AUDIO.mkdir(parents=True, exist_ok=True)
 OWNER_HEADER = "X-LeeWay-Owner-Token"
@@ -150,7 +155,9 @@ def postj(url, payload, timeout=180, headers=None):
         merged.update(headers)
     data = json.dumps(payload).encode()
     request = urllib.request.Request(url, data=data, headers=merged, method="POST")
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urllib.request.build_opener(hosted_binding.RejectRedirect()).open(request, timeout=timeout) as response:
+        if response.geturl() != request.full_url:
+            raise hosted_binding.BindingError("REDIRECT_REJECTED")
         return json.loads(response.read().decode())
 
 

@@ -185,5 +185,30 @@ class HostedBindingTests(unittest.TestCase):
         self.assertEqual(Handler.redirected_hits, 0)
 
 
+    def test_09_adjacent_transports_reject_redirects(self):
+        source = (Path(__file__).parent / "server.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                     and node.name in ("mc_evaluator", "postj")]
+        scope = {"os": os, "json": json, "urllib": urllib, "model_matrix": model_matrix,
+                 "hosted_binding": hosted_binding}
+        exec(compile(ast.Module(body=functions, type_ignores=[]), "server.py", "exec"), scope)
+        endpoint = f"http://127.0.0.1:{self.port}"
+        with unittest.mock.patch.dict(os.environ, {
+            "LEEWAY_MC_EVALUATOR_URL": endpoint + "/matrix-redirect",
+            "LEEWAY_MC_EVALUATOR_TOKEN": "synthetic-test-token",
+        }):
+            Handler.redirected_hits = 0
+            with self.assertRaises(model_matrix.MatrixError):
+                scope["mc_evaluator"]({})
+            self.assertEqual(Handler.redirected_hits, 0)
+            with self.assertRaises(hosted_binding.BindingError):
+                scope["postj"](endpoint + "/matrix-redirect", {}, headers={"Authorization": "Bearer synthetic-test-token"})
+            self.assertEqual(Handler.redirected_hits, 0)
+            os.environ["LEEWAY_MC_EVALUATOR_URL"] = endpoint + "/direct"
+            self.assertEqual(scope["mc_evaluator"]({}), {})
+            self.assertEqual(scope["postj"](endpoint + "/direct", {}), {})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
