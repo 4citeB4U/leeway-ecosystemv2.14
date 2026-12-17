@@ -1,11 +1,11 @@
 # LEX
 # HEADER — WHO / WHAT / WHEN / WHERE / HOW / WHY
 # Who: Lex (Codex), supporting Agent Lee integration
-# What: Reject matrix provider redirects before forwarding credentials
-# When: 2026-12-17 01:30 CST, 01:00 cycle
+# What: Add opt-in hosted public conversation to the original Agent Lee carrier
+# When: 2026-12-17 09:00 CST check-in cycle
 # Where: Agent Lee live adapter
-# How: Reuse the existing redirect rejection handler and exercise a loopback regression
-# Why: Prevent a redirected request from reaching an unapproved destination
+# How: Reuse original inference with bounded public admission and protected transport
+# Why: Share the carrier while keeping owner operations behind their existing grant
 # Engineering Loop Maintained: INVESTIGATE → DIAGNOSE → PLAN → IMPLEMENT → TEST → VALIDATE → REPAIR → RETEST → VERIFY → EVIDENCE → CHECKPOINT → CONTINUE
 # LeeWay Standards Upheld: Original ownership, bounded execution, zero overwrite
 # LEEWAY HEADER — DO NOT REMOVE
@@ -42,6 +42,9 @@ import context_orchestrator
 import persona_execution
 import model_matrix
 import hosted_binding
+import public_chat
+
+PUBLIC_CHAT_LIMIT = public_chat.configured_limit()
 
 ROOT = Path(__file__).resolve().parent
 
@@ -211,7 +214,20 @@ def answer(question, live_context, *, conversation=None):
     if not token:
         raise persona_binding.PersonaInitializationError("INFERENCE_PROVIDER_AUTHENTICATION_REQUIRED")
     headers = {"Authorization": "Bearer " + token}
-    response = postj(request["endpoint"], request, headers=headers)
+    endpoint = request["endpoint"]
+    parsed = urllib.parse.urlsplit(endpoint)
+    local = parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "::1")
+    if (parsed.scheme != "https" and not local) or not parsed.hostname or parsed.username or parsed.password:
+        raise persona_binding.PersonaInitializationError("INFERENCE_ENDPOINT_REJECTED")
+    req = urllib.request.Request(endpoint, data=json.dumps(request).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", **headers})
+    with urllib.request.build_opener(hosted_binding.RejectRedirect()).open(req, timeout=45) as upstream:
+        if upstream.geturl() != endpoint:
+            raise persona_binding.PersonaInitializationError("INFERENCE_REDIRECT_REJECTED")
+        raw = upstream.read(262145)
+        if len(raw) > 262144:
+            raise persona_binding.PersonaInitializationError("INFERENCE_RESPONSE_TOO_LARGE")
+        response = json.loads(raw.decode())
     if not isinstance(response, dict):
         raise persona_binding.PersonaInitializationError("INFERENCE_RESPONSE_INVALID")
     for key in ("sessionId", "turnId"):
@@ -339,7 +355,37 @@ class H(BaseHTTPRequestHandler):
                 else self.sendb(404, b"not found", "text/plain")
         return self.sendb(404, b"not found", "text/plain")
 
+    def public_answer(self):
+        origin = self.headers.get("Origin", "")
+        if not public_chat.allowed_origin(origin):
+            return self.sendb(404, b'{"error":"PUBLIC_CHAT_UNAVAILABLE"}', "application/json")
+        if self.headers.get("Transfer-Encoding") or self.headers.get_content_type() != "application/json":
+            return self.sendb(415, b'{"error":"JSON_REQUIRED"}', "application/json")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 65536:
+                return self.sendb(413, b'{"error":"BODY_SIZE_INVALID"}', "application/json")
+            body = json.loads(self.rfile.read(length))
+            turn = persona_binding.conversation_input(body)
+        except (ValueError, TypeError, persona_binding.PersonaInitializationError):
+            return self.sendb(400, b'{"error":"CONVERSATION_INVALID"}', "application/json")
+        if not PUBLIC_CHAT_LIMIT.acquire():
+            return self.sendb(429, b'{"error":"PUBLIC_CHAT_BUSY"}', "application/json")
+        try:
+            # Never project owner context, credentials, receipts or device capabilities to guests.
+            text, model = answer(turn["question"], {"surface": "public", "tools": "unavailable"}, conversation=body)
+            if not text:
+                raise ValueError("NO_PROVIDER_OUTPUT")
+            result = {"answer": text, **model["correlation"], "historyState": "CLIENT_CONTEXT_NOT_CANONICAL_CONTINUUM"}
+            return self.sendb(200, json.dumps(result).encode(), "application/json")
+        except Exception:
+            return self.sendb(503, b'{"error":"AGENT_LEE_UNAVAILABLE"}', "application/json")
+        finally:
+            PUBLIC_CHAT_LIMIT.release()
+
     def do_POST(self):
+        if self.path == "/public/ask":
+            return self.public_answer()
         try:
             if not self.authorized():
                 return
@@ -467,4 +513,6 @@ class H(BaseHTTPRequestHandler):
 
 print("AGENT_LEE_LIVE_BRIDGE_READY canonical_persona=" +
       PERSONA["source"] + "@" + PERSONA["commit"], flush=True)
-ThreadingHTTPServer(("127.0.0.1", 8770), H).serve_forever()
+host = os.environ.get("LEEWAY_AGENT_LEE_HOST", "127.0.0.1")
+port = int(os.environ.get("PORT", "8770"))
+ThreadingHTTPServer((host, port), H).serve_forever()
