@@ -1,3 +1,13 @@
+# LEX
+# HEADER — WHO / WHAT / WHEN / WHERE / HOW / WHY
+# Who: Lex (Codex)
+# What: Connect the Agent Lee public conversation integration
+# When: 2026-12-17 10:00 CST check-in cycle
+# Where: .github/workflows/agent-lee-adapter-tests.yml
+# How: Preserve existing source and add the scoped integration
+# Why: Keep the original carrier shared across website and tablet
+# Engineering Loop Maintained: INVESTIGATE → DIAGNOSE → PLAN → IMPLEMENT → TEST → VALIDATE → REPAIR → RETEST → VERIFY → EVIDENCE → CHECKPOINT → CONTINUE
+# LeeWay Standards Upheld: Zero overwrite, scoped access, honest evidence
 name: OPENCODE Agent Lee adapter tests
 
 on:
@@ -60,6 +70,24 @@ jobs:
       - name: Run hosted binding verification tests
         working-directory: agent-lee-live-adapter
         run: python test_hosted_binding.py -v
+      - name: Build original Agent Lee hosted package and check liveness
+        run: |
+          set -euo pipefail
+          docker build -t leeway-agent-lee-ci agent-lee-live-adapter
+          container=$(docker run --rm -d -p 127.0.0.1:18770:8770 leeway-agent-lee-ci)
+          trap 'docker stop "$container" >/dev/null' EXIT
+          health=''
+          for attempt in $(seq 1 30); do
+            if health=$(curl -fsS http://127.0.0.1:18770/health); then break; fi
+            sleep 2
+          done
+          if [ -z "$health" ]; then docker logs "$container"; exit 1; fi
+          printf '%s' "$health" | python3 -c 'import json,sys; h=json.load(sys.stdin); assert h["status"]=="SERVING" and h["canonicalPersona"] is True and h["personaModuleExecution"]=="EXECUTED", h'
+      - name: Run public conversation HTTP tests
+        working-directory: agent-lee-live-adapter
+        env:
+          LEEWAY_PERSONA_ROOT: ${{ github.workspace }}/fixtures/Agent_Lee_Persona_System
+        run: python -m unittest -v test_public_chat.py
       - name: Run continuous conversation console tests
         working-directory: agent-lee-live-adapter
         run: node --test conversation-console.test.mjs

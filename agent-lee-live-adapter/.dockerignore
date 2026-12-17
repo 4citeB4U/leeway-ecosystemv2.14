@@ -1,0 +1,22 @@
+# LEX
+# LEEWAY HEADER — DO NOT REMOVE
+# REGION: LEEWAY.AGENT_LEE.RUNTIME.HOSTED_PACKAGE
+# TAG: LEEWAY.AGENT_LEE.ORIGINAL_CARRIER.CONTAINER.V1
+# WHAT = Package the original Agent Lee carrier for a device-independent host.
+# WHY = Serve the website and tablet from the same governed process.
+# WHO = LeeWay Industries; Lex (Codex) source contributor.
+# WHERE = agent-lee-live-adapter/.dockerignore
+# WHEN = 2026-12-17
+# HOW = Pin the base image and canonical persona assets; retain runtime gates.
+# LICENSE: Existing source terms unchanged. Official base image terms apply.
+*
+!Dockerfile
+!server.py
+!persona_binding.py
+!persona_execution.py
+!persona_modules_bridge.cjs
+!context_orchestrator.py
+!model_matrix.py
+!hosted_binding.py
+!public_chat.py
+!public_voice.py
