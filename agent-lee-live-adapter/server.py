@@ -1,3 +1,13 @@
+# LEX
+# HEADER — WHO / WHAT / WHEN / WHERE / HOW / WHY
+# Who: Lex (Codex), supporting Agent Lee integration
+# What: Reject matrix provider redirects before forwarding credentials
+# When: 2026-12-17 01:30 CST, 01:00 cycle
+# Where: Agent Lee live adapter
+# How: Reuse the existing redirect rejection handler and exercise a loopback regression
+# Why: Prevent a redirected request from reaching an unapproved destination
+# Engineering Loop Maintained: INVESTIGATE → DIAGNOSE → PLAN → IMPLEMENT → TEST → VALIDATE → REPAIR → RETEST → VERIFY → EVIDENCE → CHECKPOINT → CONTINUE
+# LeeWay Standards Upheld: Original ownership, bounded execution, zero overwrite
 # LEEWAY HEADER — DO NOT REMOVE
 # REGION: LEEWAY.AGENT_LEE.RUNTIME.LIVE_BRIDGE
 # TAG: LEEWAY.AGENT_LEE_LIVE_BRIDGE.CANONICAL_PERSONA.V2
@@ -50,7 +60,11 @@ def matrix_provider(**request):
         endpoint, data=payload, method="POST",
         headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
     )
-    with urllib.request.urlopen(req, timeout=30) as response:
+    try:
+        response = urllib.request.build_opener(hosted_binding.RejectRedirect()).open(req, timeout=30)
+    except hosted_binding.BindingError as exc:
+        raise model_matrix.MatrixError("MATRIX_PROVIDER_REDIRECT_REJECTED") from exc
+    with response:
         if response.geturl() != endpoint:
             raise model_matrix.MatrixError("MATRIX_PROVIDER_REDIRECT_REJECTED")
         raw = response.read(262144 + 1)
@@ -68,8 +82,13 @@ def mc_evaluator(payload):
         endpoint, data=json.dumps(payload).encode(), method="POST",
         headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
     )
-    with urllib.request.urlopen(req, timeout=30) as response:
-        return json.loads(response.read().decode())
+    try:
+        with urllib.request.build_opener(hosted_binding.RejectRedirect()).open(req, timeout=30) as response:
+            if response.geturl() != req.full_url:
+                raise hosted_binding.BindingError("REDIRECT_REJECTED")
+            return json.loads(response.read().decode())
+    except hosted_binding.BindingError as exc:
+        raise model_matrix.MatrixError("MACHINE_CONSCIOUSNESS_REDIRECT_REJECTED") from exc
 AUDIO = ROOT / "audio"
 AUDIO.mkdir(parents=True, exist_ok=True)
 OWNER_HEADER = "X-LeeWay-Owner-Token"
@@ -136,7 +155,9 @@ def postj(url, payload, timeout=180, headers=None):
         merged.update(headers)
     data = json.dumps(payload).encode()
     request = urllib.request.Request(url, data=data, headers=merged, method="POST")
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urllib.request.build_opener(hosted_binding.RejectRedirect()).open(request, timeout=timeout) as response:
+        if response.geturl() != request.full_url:
+            raise hosted_binding.BindingError("REDIRECT_REJECTED")
         return json.loads(response.read().decode())
 
 
