@@ -1,0 +1,5 @@
+{
+  "generatedAtUtc": "2026-12-16T00:00:00Z",
+  "devices": { "androidAttached": false, "androidAdbSerial": "FIXTURE_ONLY" },
+  "fixtureBoundary": "Synthetic hosted test fixture; not production continuity evidence."
+}

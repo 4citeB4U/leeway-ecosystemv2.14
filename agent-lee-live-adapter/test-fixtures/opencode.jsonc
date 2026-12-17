@@ -1,0 +1,109 @@
+{
+  "mcp": {
+    "leeway_skills": {
+      "command": [
+        "node",
+        "leeway-skills-mcp"
+      ],
+      "type": "local"
+    }
+  },
+  "permissions": [
+    {
+      "effect": "deny",
+      "action": "leeway_skills_game_*",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_blender_*",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_visual_generate_image",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_visual_convert_image_to_3d",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_communications_execute_approved",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_device_open_app",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_device_ui_action",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_device_files_write",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_device_process_execute",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_device_process_terminate",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_device_job_start",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_device_job_stop",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_device_directories_create",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_codex_task_execute",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_codex_status",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_device_files_universe_scan",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_communications_prepare_action",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_visual_provider_status",
+      "resource": "*"
+    },
+    {
+      "effect": "deny",
+      "action": "leeway_skills_device_files_read",
+      "resource": "*"
+    }
+  ],
+  "$schema": "https://opencode.ai/config.json"
+}

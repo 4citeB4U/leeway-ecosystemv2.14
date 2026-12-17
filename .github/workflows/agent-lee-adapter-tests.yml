@@ -1,0 +1,78 @@
+name: OPENCODE Agent Lee adapter tests
+
+on:
+  push:
+    paths:
+      - 'agent-lee-live-adapter/**'
+      - '.github/workflows/agent-lee-adapter-tests.yml'
+  pull_request:
+    paths:
+      - 'agent-lee-live-adapter/**'
+      - '.github/workflows/agent-lee-adapter-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  adapter-tests:
+    runs-on: ubuntu-latest
+    env:
+      CANONICAL_BASE: https://raw.githubusercontent.com/4citeB4U/LeeWay-Standards/e6f6b66c5c0a132fb607f643abe420c2af341174/Agent_Lee_Persona_System
+      LEEWAY_PERSONA_ROOT_CANONICAL: ${{ github.workspace }}/fixtures/Agent_Lee_Persona_System
+      LEEWAY_ENTITY_AUTHORITY: ${{ github.workspace }}/agent-lee-live-adapter/test-fixtures/entity-authority.json
+      LEEWAY_DIVERGENT_SUPERIOR: ${{ github.workspace }}/agent-lee-live-adapter/test-fixtures/leeway-divergent-superior.md
+      LEEWAY_OPENCODE_CONFIG: ${{ github.workspace }}/agent-lee-live-adapter/test-fixtures/opencode.jsonc
+      LEEWAY_CHECKPOINT: ${{ github.workspace }}/agent-lee-live-adapter/test-fixtures/latest-handoff.json
+      LEEWAY_CARRIER_SOURCE: ${{ github.workspace }}/agent-lee-live-adapter/test-fixtures/carrier-server.mjs
+      PYTHONPATH: ${{ github.workspace }}/agent-lee-live-adapter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Recover canonical persona fixtures at pinned revision
+        run: |
+          set -euo pipefail
+          root="$LEEWAY_PERSONA_ROOT_CANONICAL"
+          mkdir -p "$root"/{01_SUPERIOR_PROMPT,02_ENGINE,03_POETRY,04_LINGO,05_MANIFEST,06_HERITAGE}
+          curl -fsSL "$CANONICAL_BASE/01_SUPERIOR_PROMPT/Agent_Lee_Superior_Prompt.md" -o "$root/01_SUPERIOR_PROMPT/Agent_Lee_Superior_Prompt.md"
+          curl -fsSL "$CANONICAL_BASE/02_ENGINE/agentlee_persona_engine_v1_1.js" -o "$root/02_ENGINE/agentlee_persona_engine_v1_1.js"
+          curl -fsSL "$CANONICAL_BASE/03_POETRY/agentlee_poetry_bank.js" -o "$root/03_POETRY/agentlee_poetry_bank.js"
+          curl -fsSL "$CANONICAL_BASE/04_LINGO/agentlee_lingo_worker.js" -o "$root/04_LINGO/agentlee_lingo_worker.js"
+          curl -fsSL "$CANONICAL_BASE/05_MANIFEST/agentlee_persona_manifest.json" -o "$root/05_MANIFEST/agentlee_persona_manifest.json"
+          curl -fsSL "$CANONICAL_BASE/06_HERITAGE/agentlee_heritage_canon.md" -o "$root/06_HERITAGE/agentlee_heritage_canon.md"
+          curl -fsSL "$CANONICAL_BASE/06_HERITAGE/agentlee_heritage_canon.json" -o "$root/06_HERITAGE/agentlee_heritage_canon.json"
+          sha256sum "$root/01_SUPERIOR_PROMPT/Agent_Lee_Superior_Prompt.md" "$root/06_HERITAGE/agentlee_heritage_canon.md"
+      - name: Compile adapter sources
+        run: python -m py_compile agent-lee-live-adapter/server.py agent-lee-live-adapter/persona_binding.py agent-lee-live-adapter/persona_execution.py agent-lee-live-adapter/context_orchestrator.py
+      - name: Run deterministic adapter tests
+        working-directory: agent-lee-live-adapter
+        run: python test_persona_binding.py -v
+      - name: Run voice console source contract tests
+        working-directory: agent-lee-live-adapter
+        run: node --test voice-console.test.mjs
+      - name: Run concurrent model-matrix tests
+        working-directory: agent-lee-live-adapter
+        run: python test_model_matrix.py -v
+      - name: Run hosted binding verification tests
+        working-directory: agent-lee-live-adapter
+        run: python test_hosted_binding.py -v
+      - name: Run continuous conversation console tests
+        working-directory: agent-lee-live-adapter
+        run: node --test conversation-console.test.mjs
+      - uses: actions/checkout@v4
+        with:
+          repository: 4citeB4U/LeeWay-Voice-Fabric
+          ref: 1445228f868b15a40e114be15c974672de10f1a3
+          path: fixtures/original-voice-fabric
+          persist-credentials: false
+      - name: Execute original pinned Voice Fabric conversation engine
+        working-directory: agent-lee-live-adapter
+        env:
+          LEEWAY_TEST_VOICE_ROOT: ${{ github.workspace }}/fixtures/original-voice-fabric
+        run: |
+          test "$(git -C "$LEEWAY_TEST_VOICE_ROOT" rev-parse HEAD)" = 1445228f868b15a40e114be15c974672de10f1a3
+          node --test conversation-console.functional.test.mjs

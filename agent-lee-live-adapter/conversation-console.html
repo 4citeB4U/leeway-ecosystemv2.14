@@ -1,0 +1,331 @@
+<!doctype html>
+<!--
+LEEWAY HEADER — DO NOT REMOVE
+REGION: LEEWAY.AGENT_LEE.CONVERSATION_CONSOLE
+TAG: LEEWAY.AGENT_LEE.CONTINUOUS_CONVERSATION.V3
+5WH:
+WHAT = Continuous Agent Lee conversation using original Voice Fabric owner publication contract and realtime session.
+WHY = Review 7788378181: exact CSRF/revision/tuning, epoch fencing, pre-synthesis no-fallback, VAD barge-in and separate playback evidence.
+WHO = OpenCode original contributor; ChatGPT outside support, Creator-authorized OFF_DUTY continuation.
+WHERE = agent-lee-live-adapter/conversation-console.html.
+WHEN = 2026-12-16.
+HOW = Original SDK, RealtimeVoiceSession, shared publication session/POST/readback, governed runtime request with abort signal.
+LICENSE: Existing LeeWay source terms remain unchanged.
+-->
+<html lang="en">
+<head><meta charset="utf-8"><title>LeeWay — Agent Lee continuous conversation</title>
+<style>
+ body{background:#07131b;color:#d6f5ff;font:15px/1.5 system-ui,sans-serif;margin:0;padding:24px}
+ h1{font-size:20px;color:#59e6ff} .card{border:1px solid #1d5b70;border-radius:10px;padding:16px;margin:14px 0;background:#0b202b}
+ button{background:#0e5f77;color:#eaffff;border:0;border-radius:6px;padding:9px 13px;cursor:pointer;margin:4px}
+ select,input{background:#08202a;color:#d6f5ff;border:1px solid #1d5b70;padding:7px;border-radius:5px}
+ pre{white-space:pre-wrap;background:#061820;padding:10px;border-radius:6px;min-height:80px}
+ .state{font-family:monospace;color:#9be8ff} .warn{color:#ffcf7a}
+</style></head>
+<body>
+<h1>LeeWay · Agent Lee — continuous governed conversation</h1>
+<div class="card">
+  <div class="state" id="sessionState">Session: initializing…</div>
+  <label>Admitted shared voice: <select id="voiceList"></select></label>
+  <button id="start">Start continuous conversation</button>
+  <button id="interrupt">Interrupt (manual)</button>
+  <button id="stop">End session</button>
+</div>
+<div class="card">
+  <div class="state" id="turnState">Turn: idle</div>
+  <pre id="transcript"></pre>
+  <label>Text fallback: <input id="textInput" size="60" placeholder="Type instead of speaking…"></label>
+  <button id="sendText">Send</button>
+  <button id="playbackTest">Separate playback check</button>
+  <pre id="playbackResult"></pre>
+</div>
+<div class="card"><pre id="bindings"></pre>
+<p class="warn">Synthesis dispatch is not proof of audible playback. Creator confirmation is required.</p></div>
+<script type="module">
+import { createLeeWayVoice } from 'https://4citeb4u.github.io/LeeWay-Voice-Fabric/src/voice-sdk.js';
+import { RealtimeVoiceSession, TranscriptReducer } from 'https://4citeb4u.github.io/LeeWay-Voice-Fabric/src/realtime-voice-session.mjs';
+
+const voice = createLeeWayVoice();
+const session = new RealtimeVoiceSession({ sessionId: globalThis.crypto.randomUUID() });
+const $ = id => document.getElementById(id);
+const log = (id, text) => { $(id).textContent = text; };
+const history = [];
+const transcriptReducer = new TranscriptReducer();
+let speakingToken = 0, activeTurn = null, captureEpoch = 0, audioChain = Promise.resolve();
+let captureAbort = null, starting = false, stopping = false, expectedAudioSequence = 1;
+const revisionValid = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const tuningKeys = ['pace','pitch','bass','warmth','presence','air','highpass','deEss','noiseReduction','compression','gain'];
+function tuningEqual(a,b) {
+  return !!a && !!b && tuningKeys.every(k => typeof a[k] === 'number' && Number.isFinite(a[k]) && a[k] === b[k]) &&
+    Object.keys(a).every(k=>tuningKeys.includes(k)) && Object.keys(b).every(k=>tuningKeys.includes(k));
+}
+function activeSignal(signal) { if(signal?.aborted) throw signal.reason || new DOMException('Cancelled','AbortError'); }
+let publication = null, selectedVoiceId = '', appliedVoiceId = '';
+let micStream = null, recorder = null, conversationActive = false;
+let audioSequence = 0, pendingAudio = 0, agentSpeaking = null;
+
+async function sameOrigin(path, options = {}) {
+  const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...options });
+  let value = {};
+  try { value = await response.json(); } catch {}
+  if (!response.ok) throw new Error(value.error || ('HTTP ' + response.status));
+  return value;
+}
+
+async function refreshPublication() {
+  publication = await sameOrigin('/api/agent-lee/selection/session');
+  const admitted = Array.isArray(publication.sharedVoicePackageIds) ? publication.sharedVoicePackageIds : [];
+  $('voiceList').innerHTML = '';
+  for (const id of admitted) {
+    const option = document.createElement('option');
+    option.value = id; option.textContent = id;
+    $('voiceList').appendChild(option);
+  }
+  if (publication.voicePackageId && admitted.includes(publication.voicePackageId)) {
+    selectedVoiceId = publication.voicePackageId; $('voiceList').value = selectedVoiceId;
+  }
+  log('sessionState', 'Session: publication revision=' + publication.recordRevision +
+      ' tuning=' + JSON.stringify(publication.tuning || {}) +
+      ' rendering=' + (publication.renderingState || 'UNKNOWN'));
+}
+
+async function applyVoice() {
+  if (!selectedVoiceId || !publication) throw new Error('NO_ADMITTED_SHARED_VOICE');
+  if (!publication.sharedVoicePackageIds?.includes(selectedVoiceId)) throw new Error('VOICE_NOT_ADMITTED_BY_PUBLISHER');
+  const csrf = publication.csrf;
+  const expectedRevision = publication.recordRevision;
+  const requestedVoice = selectedVoiceId, requestedTuning = publication.tuning;
+  appliedVoiceId = '';
+  if (!csrf || !revisionValid(expectedRevision) || !tuningEqual(requestedTuning, requestedTuning)) throw new Error('PUBLICATION_SESSION_INCOMPLETE');
+  let published;
+  try { published = await sameOrigin('/api/agent-lee/selection', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-LeeWay-Owner-CSRF': csrf },
+    body: JSON.stringify({
+      expectedRevision,
+      voicePackageId: requestedVoice,
+      tuning: requestedTuning,
+      approve: true,
+    }),
+  }); } catch(error) { await refreshPublication().catch(()=>{}); throw error; }
+  const newRevision = published.recordRevision;
+  if (!revisionValid(newRevision)) { await refreshPublication(); throw new Error('PUBLICATION_RESULT_REVISION_MISSING'); }
+  const readback = await sameOrigin('/api/agent-lee/selection/session');
+  if (readback.recordRevision !== newRevision) {
+    log('sessionState', 'Publication outcome requires refresh; revision changed.');
+    await refreshPublication();
+    throw new Error('PUBLICATION_REVISION_CHANGED_REFRESH_REQUIRED');
+  }
+  if (readback.voicePackageId !== requestedVoice || !tuningEqual(readback.tuning, requestedTuning)) throw new Error('SHARED_VOICE_READBACK_MISMATCH');
+  publication = readback;
+  await voice.selectVoice(requestedVoice);
+  await voice.prepare();
+  const runtime = await voice.status();
+  if (runtime.selectedVoiceId !== requestedVoice) throw new Error('RUNTIME_VOICE_CONSUMPTION_UNVERIFIED');
+  appliedVoiceId = requestedVoice;
+  log('sessionState', 'Session: publication readback verified; SDK voice selected=' + appliedVoiceId + '; authoritative revision/DSP consumption NOT_VERIFIED; audibility NOT_VERIFIED');
+}
+
+async function speakNoFallback(text, signal) {
+  activeSignal(signal);
+  if (!appliedVoiceId) throw new Error('NO_APPROVED_VOICE');
+  const before = await voice.status();
+  activeSignal(signal);
+  if (before.selectedVoiceId !== appliedVoiceId) throw new Error('VOICE_NOT_VERIFIED_BEFORE_SYNTHESIS');
+  // allowFallback:false enforces no fallback before synthesis, not by post-check.
+  activeSignal(signal);
+  const result = await voice.speak(text, { allowFallback: false });
+  activeSignal(signal);
+  const after = await voice.status();
+  activeSignal(signal);
+  if (after.selectedVoiceId !== appliedVoiceId) throw new Error('VOICE_FALLBACK_DETECTED');
+  return result;
+}
+
+session.addProcessor({
+  async handle(frame, context) {
+    if (frame.kind === 'transcript.partial' || frame.kind === 'transcript.final') {
+      if (!transcriptReducer.segments.has(frame.payload.segmentId) && transcriptReducer.segments.size >= 1024) throw new Error('TRANSCRIPT_SESSION_LIMIT');
+      const changed = transcriptReducer.apply(frame);
+      if (changed && frame.kind === 'transcript.final' && frame.payload.text.trim()) {
+        // A finalized segment is one committed input under this ASR contract.
+        // Do not concatenate all previous finalized segments into every new turn.
+        await context.emit(session.frame('turn.user.final', {text:frame.payload.text.trim()}, {turnId:frame.turnId || globalThis.crypto.randomUUID()}));
+      }
+      return;
+    }
+    if (frame.kind === 'turn.user.final') {
+      const question = String(frame.payload.text || '').trim();
+      if (!question) return;
+      const epochAtStart = frame.epoch;
+      log('turnState', 'Turn: governed reasoning (epoch ' + epochAtStart + ')');
+      if (history.length >= 128) throw new Error('SESSION_HISTORY_LIMIT_CONTINUUM_REQUIRED');
+      const turnToken = ++speakingToken;
+      activeTurn = turnToken;
+      const pendingHistory = [...history, {role:'user',text:question}];
+      try {
+      let answer;
+      try {
+        answer = await sameOrigin('/ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question, history: pendingHistory, sessionId: session.sessionId, turnId: frame.turnId }),
+          signal: context.signal, // cancellation propagated into governed response
+        });
+      } catch (error) {
+        log('turnState', 'Turn: response cancelled or blocked: ' + error.message);
+        return;
+      }
+      // Epoch and currency fencing: late answers from interrupted turns never enter history or audio.
+      if (!context.isCurrent() || frame.epoch !== epochAtStart || session.epoch !== epochAtStart) {
+        log('turnState', 'Turn: late response discarded by generation epoch fence');
+        return;
+      }
+      if (answer.turnId && answer.turnId !== frame.turnId) {
+        log('turnState', 'Turn: response turn mismatch discarded');
+        return;
+      }
+      const text = String(answer.answer || '');
+      if (!text) return;
+      agentSpeaking = turnToken;
+      try {
+        await speakNoFallback(text, context.signal);
+      } finally {
+        if (agentSpeaking === turnToken) agentSpeaking = null;
+      }
+      if (!context.isCurrent() || frame.epoch !== epochAtStart) {
+        log('turnState', 'Turn: speech output fenced by interruption');
+        return;
+      }
+      history.push({role:'user',text:question},{ role: 'agent-lee', text });
+      $('transcript').textContent += '\nYou: ' + question + '\nAgent Lee: ' + text;
+      await context.emit(session.frame('turn.assistant.final', { text }, {turnId:frame.turnId}));
+      log('turnState', 'Turn: synthesis dispatched; physical playback NOT_VERIFIED; history in-session only');
+      } finally { if (activeTurn === turnToken) activeTurn = null; }
+    }
+    if (frame.kind === 'interruption') {
+      agentSpeaking = null;
+      activeTurn = null;
+      await voice.stop();
+      log('turnState', 'Turn: interrupted by ' + String(frame.payload.reason || 'user'));
+    }
+    // Ingress invokes emergency interruption directly; a queued VAD frame
+    // must not wait behind a running generation or synthesis processor.
+  },
+});
+
+function releaseDevices() {
+  conversationActive = false;
+  ++captureEpoch;
+  captureAbort?.abort();
+  const old = recorder; recorder = null;
+  if (old) { old.ondataavailable = null; if (old.state !== 'inactive') old.stop(); }
+  micStream?.getTracks().forEach(track => track.stop()); micStream = null;
+}
+async function endConversation(reason) {
+  if (stopping) return;
+  stopping = true;
+  releaseDevices();
+  await session.stop();
+  await voice.stop().catch(()=>{});
+  $('start').disabled = true;
+  log('sessionState', 'Session: '+reason+'; reload for a new session. Continuum recovery NOT_VERIFIED');
+}
+async function startContinuous() {
+  if (starting || conversationActive || session.closed) return;
+  starting = true;
+  const epoch = ++captureEpoch;
+  try {
+    await applyVoice();
+    if (epoch !== captureEpoch || session.closed) return;
+    await session.start();
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true }, video: false,
+    });
+    if (epoch !== captureEpoch || session.closed) { stream.getTracks().forEach(track=>track.stop()); return; }
+    micStream = stream;
+    const codec = ['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(type=>MediaRecorder.isTypeSupported(type));
+    if (!codec) throw new Error('ASR_SUPPORTED_CAPTURE_CODEC_REQUIRED');
+    recorder = new MediaRecorder(micStream, { mimeType: codec });
+    captureAbort = new AbortController();
+    const signal = captureAbort.signal;
+    conversationActive = true;
+    recorder.ondataavailable = event => {
+      if (!conversationActive || epoch !== captureEpoch || signal.aborted || !event.data?.size) return;
+      const sequence = ++audioSequence;
+      if (pendingAudio >= 16) {
+        log('bindings', 'ASR backlog exceeded; stopping rather than silently losing audio');
+        void endConversation('ASR_BACKLOG_EXCEEDED'); return;
+      }
+      pendingAudio += 1;
+      audioChain = audioChain.then(async () => {
+        if (signal.aborted || epoch !== captureEpoch) return;
+        if (sequence !== expectedAudioSequence) throw new Error('ASR_SEQUENCE_GAP');
+        const form = new FormData();
+        form.append('audio', event.data, 'turn');
+        form.append('sequence', String(sequence));
+        form.append('codec', recorder.mimeType || codec);
+        form.append('sessionId', session.sessionId);
+        const asr = await sameOrigin('/api/agent-lee/asr', { method: 'POST', body: form, signal });
+        if (signal.aborted || epoch !== captureEpoch) return;
+        if (asr.sequence !== sequence || asr.sessionId !== session.sessionId) throw new Error('ASR_RESPONSE_IDENTITY_MISMATCH');
+        expectedAudioSequence++;
+        // Emergency lane runs independently of the normal processor queue.
+        if (asr.vadStarted && activeTurn !== null) await session.interrupt('natural barge-in');
+        if (signal.aborted || epoch !== captureEpoch) return;
+        if (asr.text) {
+          if (typeof asr.segmentId !== 'string' || !asr.segmentId || !Number.isInteger(asr.revision)) throw new Error('ASR_TRANSCRIPT_IDENTITY_REQUIRED');
+          // Do not block audio ingestion behind a long generation.
+          void session.dispatch(session.frame(asr.final ? 'transcript.final' : 'transcript.partial', {
+            text: asr.text, segmentId: asr.segmentId, revision: asr.revision, sequence,
+          })).catch(error=>{ if (!signal.aborted) log('turnState','Transcript blocked: '+error.message); });
+        }
+      }).catch(error => {
+        if (!signal.aborted) { log('bindings', 'Ordered ASR route blocked: ' + error.message); void endConversation('ASR_FAILED'); }
+      }).finally(() => { pendingAudio -= 1; });
+    };
+    recorder.start(250);
+    log('sessionState', 'Session: continuous listening · codec=' + codec + '; ASR and playback require live verification');
+  } catch(error) { releaseDevices(); throw error; }
+  finally { starting = false; }
+}
+
+$('start').onclick = async () => {
+  try { await startContinuous(); }
+  catch (error) { log('sessionState', 'Session start blocked: ' + error.message); }
+};
+$('interrupt').onclick = () => session.interrupt('manual barge-in').catch(error=>log('turnState',error.message));
+$('stop').onclick = () => endConversation('ended');
+$('sendText').onclick = async () => {
+  const text = $('textInput').value.trim(); if (!text || session.closed) return;
+  try {
+    if (!appliedVoiceId) await applyVoice();
+    if (activeTurn !== null) await session.interrupt('new text turn');
+    $('textInput').value = '';
+    await session.dispatch(session.frame('transcript.final', { text, segmentId:'text-'+globalThis.crypto.randomUUID(), revision:1 }));
+  } catch(error) { log('turnState','Text turn blocked: '+error.message); }
+};
+$('voiceList').addEventListener('change', event => { selectedVoiceId = event.target.value; });
+$('playbackTest').onclick = async () => {
+  try {
+    const result = await voice.selfTest({ audible: true });
+    log('playbackResult', JSON.stringify(result, null, 2));
+  } catch (error) { log('playbackResult', 'Playback check unavailable: ' + error.message); }
+};
+addEventListener('beforeunload', () => {
+  releaseDevices();
+  void voice.stop();
+  void session.stop();
+});
+voice.on('voice.fallback', data => log('sessionState', 'LABELLED VOICE FALLBACK: ' + JSON.stringify(data)));
+
+try {
+  await voice.connect();
+  await refreshPublication();
+} catch (error) { log('sessionState', 'Voice bridge failed closed: ' + error.message); }
+try {
+  const readiness = await sameOrigin('/readiness');
+  log('bindings', JSON.stringify(readiness.hostedBindings || readiness, null, 2));
+} catch (error) { log('bindings', 'Readiness unavailable: ' + error.message); }
+</script>
+</body></html>
