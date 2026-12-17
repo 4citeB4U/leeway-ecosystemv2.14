@@ -20,3 +20,9 @@ The host may set LEEWAY_AGENT_LEE_HOST and PORT. The default remains loopback po
 The current qualified GPU client accepts at most 4096 JavaScript string units. The canonical persona measured 15064 units before the question on 2026-12-17. The original provider owner must qualify an interface that admits the complete prompt and conversation. Do not truncate identity or silently change providers. Until this gate passes, the public route returns 503 and is not production-ready.
 
 Run python -m unittest -v test_public_chat.py with the pinned persona checkout available. The positive HTTP fixture overrides the budget only within a test subprocess and uses a local test provider. It does not establish production inference. The unmodified canonical-budget test must reject the currently unqualified provider path.
+
+## Hosted package
+
+The Dockerfile packages the original server and seven pinned canonical Persona assets. Build with `docker build -t leeway-agent-lee agent-lee-live-adapter`. The image listens on PORT and runs as a non-root user. The existing adapter CI builds the image and checks /health. That check establishes startup and Persona module execution only.
+
+For an authorized host, set the build root to `agent-lee-live-adapter` and use the included Dockerfile. Configure HTTPS ingress, the original qualified inference provider and server-only credentials through the host's protected configuration. Keep public chat disabled until owner approval, edge controls, provider qualification and independent release acceptance. The current 4096-unit provider limit still blocks live inference. Never use /health as production conversation acceptance.
