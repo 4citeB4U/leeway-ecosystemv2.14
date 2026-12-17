@@ -28,13 +28,13 @@ def synthesize(text):
     if os.environ.get("LEEWAY_AGENT_LEE_PUBLIC_VOICE_ENABLED", "").lower() != "true":
         raise PublicVoiceError("VOICE_NOT_ENABLED")
     endpoint = os.environ.get("LEEWAY_AGENT_LEE_VOICE_SYNTHESIS_URL", "").strip()
-    voice_id = os.environ.get("LEEWAY_AGENT_LEE_VOICE_ID", "").strip()
+    voice_id = os.environ.get("LEEWAY_AGENT_LEE_VOICE_PACKAGE_ID", "").strip()
     token = os.environ.get("LEEWAY_AGENT_LEE_VOICE_TOKEN", "").strip()
     try:
         url = urllib.parse.urlsplit(endpoint)
         local = url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost", "::1")
         if ((url.scheme != "https" and not local) or not url.hostname or url.username
-                or url.password or url.query or url.fragment or url.path != "/synthesize"
+                or url.password or url.query or url.fragment or url.path != "/api/local/synthesize"
                 or (not local and not token)):
             raise PublicVoiceError("VOICE_BINDING_INVALID")
     except ValueError as exc:
@@ -45,7 +45,7 @@ def synthesize(text):
     if token:
         headers["Authorization"] = "Bearer " + token
     request = urllib.request.Request(endpoint, method="POST", headers=headers,
-        data=json.dumps({"text": text.strip(), "voiceId": voice_id}).encode())
+        data=json.dumps({"text": text.strip(), "voicePackageId": voice_id}).encode())
     try:
         with urllib.request.build_opener(RejectRedirect()).open(request, timeout=180) as response:
             if response.geturl() != endpoint:

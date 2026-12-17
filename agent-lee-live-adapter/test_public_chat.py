@@ -32,8 +32,8 @@ ROOT = Path(__file__).resolve().parent
 class ProviderFixture(BaseHTTPRequestHandler):
     def do_POST(self):
         payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.path == "/synthesize":
-            if payload.get("voiceId") != "fixture-voice":
+        if self.path == "/api/local/synthesize":
+            if payload.get("voicePackageId") != "fixture-voice":
                 self.send_error(400)
                 return
             buffer = io.BytesIO()
@@ -98,8 +98,8 @@ class PublicChatTests(unittest.TestCase):
                    LEEWAY_ALLOWED_ORIGINS="https://leewayindustrues.com",
                    LEEWAY_AGENT_LEE_PUBLIC_CHAT_ENABLED="true",
                    LEEWAY_AGENT_LEE_PUBLIC_VOICE_ENABLED="true",
-                   LEEWAY_AGENT_LEE_VOICE_ID="fixture-voice",
-                   LEEWAY_AGENT_LEE_VOICE_SYNTHESIS_URL=f"http://127.0.0.1:{provider.server_port}/synthesize",
+                   LEEWAY_AGENT_LEE_VOICE_PACKAGE_ID="fixture-voice",
+                   LEEWAY_AGENT_LEE_VOICE_SYNTHESIS_URL=f"http://127.0.0.1:{provider.server_port}/api/local/synthesize",
                    LEEWAY_AGENT_LEE_VOICE_TOKEN="",
                    LEEWAY_AGENT_LEE_OWNER_TOKEN="test-owner-token",
                    LEEWAY_AGENT_LEE_INFERENCE_TOKEN="test-provider-token",
