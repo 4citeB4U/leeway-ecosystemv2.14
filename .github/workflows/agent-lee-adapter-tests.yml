@@ -1,3 +1,13 @@
+# LEX
+# HEADER — WHO / WHAT / WHEN / WHERE / HOW / WHY
+# Who: Lex (Codex)
+# What: Connect the Agent Lee public conversation integration
+# When: 2026-12-17 10:00 CST check-in cycle
+# Where: .github/workflows/agent-lee-adapter-tests.yml
+# How: Preserve existing source and add the scoped integration
+# Why: Keep the original carrier shared across website and tablet
+# Engineering Loop Maintained: INVESTIGATE → DIAGNOSE → PLAN → IMPLEMENT → TEST → VALIDATE → REPAIR → RETEST → VERIFY → EVIDENCE → CHECKPOINT → CONTINUE
+# LeeWay Standards Upheld: Zero overwrite, scoped access, honest evidence
 name: OPENCODE Agent Lee adapter tests
 
 on:
